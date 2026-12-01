@@ -1,6 +1,6 @@
 # Office Auction: Plan
 
-A phone-first web app for an office event of up to 80 people, across one or more
+A phone-first web app for an office event of up to 160 people, across one or more
 locations. Everyone checks in by scanning a QR code, the app shuffles each location's
 people into teams of the size set for that location, each team gets the same number of coins, and teams bid live for perks ("Unlimited work from home",
 …) from their leader's phone while the big screen shows the action.
@@ -174,15 +174,18 @@ number. A phone fetches its personal data (team, leader status) again only when
 If the big screen feels slow in rehearsal, Supabase Realtime can be added for
 the big screen alone. That's only a handful of listeners, far inside the free cap.
 
-### Load math for 80 people
+### Load math for 160 people
 
-- Check-in burst: ~80 inserts over a few minutes, which is trivial (the simulation
-  checks in 80 phones in the same second).
-- ~70 phones refreshing every 3 s ≈ 23 requests/s. Vercel's CDN cache answers
+- Check-in burst: ~160 check-ins over a few minutes, which is trivial. Each is one
+  statement; even all 160 in the same second finish in about a second, and a request
+  that finds the pooler out of connections waits a moment instead of failing.
+- ~140 phones refreshing every 3 s ≈ 47 requests/s. Vercel's CDN cache answers
   almost all of them, so the function behind it runs about once every 2 s.
-- Big screen, admin and leaders ≈ 13 requests/s to functions, each a single indexed query.
-- A 3-hour event ≈ 150k function calls. Vercel Hobby includes 1,000,000 a month
-  and 4 hours of active CPU, and each call uses a few milliseconds.
+- Big screen, admin and ~20 leaders ≈ 23 requests/s to functions, each a few small queries.
+- A 2.5-hour event with every screen on ≈ 150k function calls, ~500k CDN requests,
+  ~20 minutes of CPU and ~2.7 GB of database egress. Vercel Hobby includes 1,000,000 of
+  each a month and 4 hours of CPU; Supabase Free includes 5 GB of egress. Phones that
+  sleep stop polling, so the real numbers are lower.
 - Supabase Realtime isn't used, so none of its message caps apply. The database
   handles a few queries per second.
 
@@ -255,7 +258,7 @@ Coins left = team coins − total price of lots won.
 ## 10. Decisions
 
 Decided:
-- Up to about 80 people, in one or more locations. Check-in asks only for a name and a
+- Up to about 160 people, in one or more locations. Check-in asks only for a name and a
   location; teams are made per location, at a team size set for each (default 8).
 - Leaders are picked at random. Defaults, all changeable in **Settings**: 1,000 coins per
   team; overall winner = most perks, then most coins left.

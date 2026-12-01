@@ -116,16 +116,57 @@ export type Sql = postgres.ISql;
 type RequestDb = { sql?: Pool; closed?: boolean };
 const requestDb = new AsyncLocalStorage<RequestDb>();
 
+const requestPool = () => connect(databaseUrl(), { max: 1, idle_timeout: 5, fetch_types: false });
+
 export function openRequestDb() {
   const scope: RequestDb = {};
   return {
     run: <T>(fn: () => Promise<T>) => requestDb.run(scope, fn),
+    // Opens the request's connection up front. While the database is out of connections
+    // (everyone checking in at once, say), it waits a moment and tries again, until `deadline`.
+    connect: (deadline: number) =>
+      whileOutOfConnections(async () => {
+        scope.sql ??= requestPool();
+        try {
+          await scope.sql`select 1`;
+        } catch (err) {
+          const refused = scope.sql;
+          scope.sql = undefined;
+          await refused?.end({ timeout: 0 }).catch(() => {});
+          throw err;
+        }
+      }, deadline),
     // `abort` cuts the connection off, failing whatever the request was still waiting for.
     close: async (abort: boolean) => {
       scope.closed = true;
       await scope.sql?.end({ timeout: abort ? 0 : 1 }).catch(() => {});
     },
   };
+}
+
+// The database (or Supabase's pooler) has no connection to spare right now: Postgres's
+// "too many clients" (53300) or the pooler's EMAXCONN. A refused connection ran nothing,
+// so whatever needed it can be tried again a moment later. (A full session pool,
+// EMAXCONNSESSION, is handled by transaction() instead.)
+export function isOutOfConnections(err: unknown) {
+  const e = err as { code?: string; message?: string } | null;
+  return e?.code === "53300" || /\(EMAXCONN\)|max client connections/i.test(e?.message ?? "");
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Runs `open` again while it fails for lack of connections, waiting 100 ms, 200 ms, 400 ms…
+// up to 1 s (give or take half, so a burst spreads out), until `deadline`.
+async function whileOutOfConnections<T>(open: () => Promise<T>, deadline: number): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await open();
+    } catch (err) {
+      const wait = Math.min(1000, 100 * 2 ** attempt) * (0.5 + Math.random());
+      if (!isOutOfConnections(err) || Date.now() + wait > deadline) throw err;
+      await sleep(wait);
+    }
+  }
 }
 
 // Outside a request (scripts, tests): one pool, reused across dev hot reloads.
@@ -135,7 +176,7 @@ export function db(): Pool {
   const scope = requestDb.getStore();
   if (scope) {
     if (scope.closed) throw new Error("This request has already been answered");
-    scope.sql ??= connect(databaseUrl(), { max: 1, idle_timeout: 5, fetch_types: false });
+    scope.sql ??= requestPool();
     return scope.sql;
   }
   globalForDb.auctionSql ??= connect(databaseUrl(), { max: 5, idle_timeout: 20 });
@@ -169,6 +210,8 @@ export function resetDb() {
 // A transaction is milliseconds of work; one still going after this long is on a
 // connection that stopped answering.
 const TRANSACTION_TIMEOUT_MS = 10_000;
+// How long a transaction waits for a connection while the database is out of them.
+const TRANSACTION_CONNECT_WAIT_MS = 5_000;
 
 // Runs `fn` in a transaction on a connection of its own, closed straight after. On
 // Supabase it is a session-mode connection (see transactionUrl), and each open one
@@ -177,14 +220,17 @@ const TRANSACTION_TIMEOUT_MS = 10_000;
 // a time. (Not db().begin(): max_pipeline 0 stops it reserving its connection,
 // porsager/postgres#1189.)
 export async function transaction<T>(fn: (tx: postgres.Sql) => Promise<T>): Promise<T> {
-  try {
-    return await transactionOn(transactionUrl(), fn);
-  } catch (err) {
-    // The pooler refuses the connection before anything runs, so trying again is safe.
-    const sessionsFull = err instanceof Error && err.message.includes("EMAXCONNSESSION");
-    if (!sessionsFull || transactionUrl() === databaseUrl()) throw err;
-    return transactionOn(databaseUrl(), fn);
-  }
+  // The pooler refuses a connection before anything runs on it, so trying again is safe:
+  // in transaction mode when session mode is full, and again later when both are.
+  return whileOutOfConnections(async () => {
+    try {
+      return await transactionOn(transactionUrl(), fn);
+    } catch (err) {
+      const sessionsFull = err instanceof Error && err.message.includes("EMAXCONNSESSION");
+      if (!sessionsFull || transactionUrl() === databaseUrl()) throw err;
+      return transactionOn(databaseUrl(), fn);
+    }
+  }, Date.now() + TRANSACTION_CONNECT_WAIT_MS);
 }
 
 async function transactionOn<T>(url: string | undefined, fn: (tx: postgres.Sql) => Promise<T>): Promise<T> {

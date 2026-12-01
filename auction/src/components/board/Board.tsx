@@ -315,13 +315,14 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
 }
 
 // Columns for n cards that let the biggest team's names be largest. The cards share
-// about 94vw × 80vh; each spends about 11vh on its header. Sizes are in vh.
+// about 94vw × 80vh; each spends about 8.5vh on its header. More than 8 columns makes
+// cards too narrow for names, whatever the font size. Sizes are in vh.
 function bestColumns(n: number, most: number, aspect: number) {
   let best = { cols: 1, size: 0 };
-  for (let cols = 1; cols <= n; cols++) {
+  for (let cols = 1; cols <= Math.min(n, 8); cols++) {
     const width = (94 * aspect) / cols;
     const height = 80 / Math.ceil(n / cols);
-    const size = Math.min((0.72 * (height - 11)) / most, 0.09 * width, 3.6);
+    const size = Math.min((0.72 * (height - 8.5)) / most, 0.09 * width, 3.6);
     if (size > best.size + 0.01) best = { cols, size };
   }
   return best.cols;
@@ -363,7 +364,7 @@ function AllTeams({ teams }: { teams: TeamView[] }) {
                   {t.tableNo}
                 </span>
                 {showLocation && (
-                  <span className="min-w-0 truncate font-bold opacity-90" style={{ fontSize: "min(2vh, 6.5cqw)" }}>
+                  <span className="min-w-0 truncate leading-[1.3] font-bold opacity-90" style={{ fontSize: "min(2vh, 6.5cqw)" }}>
                     📍 {t.location}
                   </span>
                 )}
