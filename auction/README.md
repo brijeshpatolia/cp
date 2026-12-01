@@ -1,6 +1,6 @@
 # Office Auction
 
-A phone-first web app for an office event of up to ~80 people, across one or more
+A phone-first web app for an office event of up to ~160 people, across one or more
 locations. Everyone checks in by scanning a QR code with just their name and location, the
 app shuffles each location's people into teams of the size the organizers choose for it,
 each team gets the same coins, and team leaders bid for perks ("Unlimited work from
@@ -106,9 +106,10 @@ won't work for phones at the event. Make sure this code is on `main` before you 
    ADMIN_PASSWORD=... npm run simulate -- --url https://<your-project>.vercel.app --yes
    ```
 
-   This checks in 80 fake phones at once, makes 10 teams, has every leader bid as fast as
-   the rules allow while the other phones poll like real ones, checks that the results
-   are consistent, prints latencies, and resets. Add `--keep` to look at the result in
+   This checks in 80 fake phones at once (add `--people 160` for the full crowd), spread
+   over two locations, makes teams of 8, has every leader bid as fast as the rules allow
+   while the other phones poll like real ones, checks that the results are consistent,
+   prints latencies, and resets. Add `--keep` to look at the result in
    `/admin` and `/board` first.
 
 You can also skip the Storage tab: create the project at [supabase.com](https://supabase.com),
@@ -119,7 +120,7 @@ Free Supabase projects pause after about a week without activity, so open the da
 the day before the event. Vercel's free Hobby plan is meant for non-commercial personal
 use; if the company wants this on a company account, that's the Pro plan.
 
-## How it copes with 80 phones
+## How it copes with 160 phones
 
 Vercel Functions can't hold open websocket connections, and a hosted realtime service's
 free tier counts every message delivered to every phone, so screens poll instead:
@@ -157,8 +158,12 @@ Supabase's connection pooler needs some care, learned the hard way on the live s
   client connections (`EMAXCONN`) in a check-in rush: Vercel starts dozens of instances
   for one, and freezes idle ones with their connections still open. Now the connections
   open at any moment are the requests in flight (81 at the peak of 80 phones checking
-  in at once, a handful otherwise). Nagle's algorithm is off on them, or each new
-  connection would wait ~40 ms for a delayed ACK.
+  in at the same second, a handful otherwise). Nagle's algorithm is off on them, or each
+  new connection would wait ~40 ms for a delayed ACK.
+- If the database is out of connections anyway (160 phones checking in at the same
+  second come close to the 200), a request waits a moment and tries again, for up to
+  8 seconds, instead of failing: a refused connection has run nothing. Locally, with
+  Postgres's limit of 100 connections, 160 simultaneous check-ins all succeed in 1.3 s.
 
 No request waits on the database for more than 10 seconds (30 for admin actions): it
 gets a "busy, try again" answer, and its connection is dropped.

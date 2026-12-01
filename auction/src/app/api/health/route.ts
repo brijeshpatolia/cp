@@ -95,4 +95,4 @@ export const GET = handle(async () => {
     },
     { status: ok ? 200 : 503 },
   );
-});
+}, 10_000, { connectFirst: false });

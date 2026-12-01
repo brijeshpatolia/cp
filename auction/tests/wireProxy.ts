@@ -2,12 +2,14 @@
 // never pipelines: sends another query on a connection that still owes it a reply.
 // With `supavisor: true` it also treats a pipelining client the way Supabase's pooler
 // (Supavisor 2.9, transaction mode) does: it delivers one more reply and then nothing,
-// so the client waits forever (supabase/supavisor#1239). Plain TCP only, no TLS.
+// so the client waits forever (supabase/supavisor#1239). With `maxClients`, connections
+// beyond that many get the pooler's "(EMAXCONN) max client connections reached" error, as
+// Supavisor does past the project's limit. Plain TCP only, no TLS.
 import net from "node:net";
 
 export type WireProxy = {
   url: string;
-  stats: { connections: number; open: number; pipelined: number; stalled: number };
+  stats: { connections: number; open: number; refused: number; pipelined: number; stalled: number };
   // Every open connection stops answering, as if its socket had died; new ones work.
   stallAll(): void;
   close(): Promise<void>;
@@ -36,9 +38,21 @@ function messages(startup: boolean, keep: (type: string, message: Buffer) => boo
 }
 
 // `target` is a postgres:// URL; the returned `url` is the same database through the proxy.
-export async function startWireProxy(target: string, opts: { supavisor?: boolean } = {}): Promise<WireProxy> {
+// A FATAL ErrorResponse message, as a server sends when it refuses a connection.
+function errorResponse(code: string, message: string) {
+  const fields = Buffer.concat([
+    ...[["S", "FATAL"], ["V", "FATAL"], ["C", code], ["M", message]].map(([type, value]) => Buffer.from(`${type}${value}\0`)),
+    Buffer.from([0]),
+  ]);
+  const head = Buffer.alloc(5);
+  head.write("E", 0);
+  head.writeInt32BE(fields.length + 4, 1);
+  return Buffer.concat([head, fields]);
+}
+
+export async function startWireProxy(target: string, opts: { supavisor?: boolean; maxClients?: number } = {}): Promise<WireProxy> {
   const to = new URL(target);
-  const stats = { connections: 0, open: 0, pipelined: 0, stalled: 0 };
+  const stats = { connections: 0, open: 0, refused: 0, pipelined: 0, stalled: 0 };
   const sockets = new Set<net.Socket>();
   const stallers = new Set<() => void>();
 
@@ -46,6 +60,12 @@ export async function startWireProxy(target: string, opts: { supavisor?: boolean
     stats.connections++;
     stats.open++;
     client.on("close", () => stats.open--);
+    if (opts.maxClients !== undefined && stats.open > opts.maxClients) {
+      stats.refused++;
+      client.on("error", () => {});
+      client.once("data", () => client.end(errorResponse("XX000", `(EMAXCONN) max client connections reached, limit: ${opts.maxClients}`)));
+      return;
+    }
     const upstream = net.connect(Number(to.port || 5432), to.hostname);
     for (const s of [client, upstream]) {
       s.setNoDelay(true);

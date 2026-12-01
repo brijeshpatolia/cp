@@ -102,6 +102,27 @@ describe.skipIf(!url)("database connections through a Supabase-like pooler", () 
     expect(await waitFor(() => proxy.stats.open === 0, 300)).toBe(true);
   });
 
+  it("waits for a connection while the pooler is out of them, instead of failing", async () => {
+    const { db, resetDb, transaction } = await import("@/lib/db");
+    const { handle } = await import("@/lib/http");
+    resetDb();
+    const tight = await startWireProxy(url!, { supavisor: true, maxClients: 3 });
+    process.env.DATABASE_URL = tight.url;
+    try {
+      // A crowd checking in at once: four times as many requests as connections.
+      const request = handle(async () => Response.json((await db()`select pg_sleep(0.05), 1 as ok`)[0]));
+      const answers = await Promise.all(Array.from({ length: 12 }, () => request()));
+      expect(answers.map((r) => r.status)).toEqual(Array(12).fill(200));
+      expect(tight.stats.refused).toBeGreaterThan(0); // they did run out, and waited
+      // Transactions wait the same way.
+      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => transaction((tx) => tx`select ${i}::int as i`)));
+      expect(results.map(([r]) => r.i)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    } finally {
+      process.env.DATABASE_URL = proxy.url;
+      await tight.close();
+    }
+  });
+
   it("answers a request the database doesn't answer with a 503, and drops its connection", async () => {
     const { db } = await import("@/lib/db");
     const { handle } = await import("@/lib/http");
