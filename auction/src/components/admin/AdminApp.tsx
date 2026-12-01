@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AdminAction } from "@/lib/admin";
 import { api, ApiError, usePoll } from "@/lib/client";
 import type { AdminOverview } from "@/lib/types";
-import { Diya, Toran } from "../festive";
+import { Lights, Tree } from "../festive";
 import { Button, Card, ErrorText, inputClass, Label } from "../ui";
 import { LiveTab } from "./LiveTab";
 import { PeopleTab } from "./PeopleTab";
@@ -66,7 +66,7 @@ function Login({ onDone }: { onDone: () => void }) {
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <p className="flex items-center gap-2 font-festive text-2xl">
-            <Diya className="h-9 w-9" /> Organizer login
+            <Tree className="h-9 w-9" /> Organizer login
           </p>
           <div>
             <Label htmlFor="password">Admin password</Label>
@@ -125,12 +125,12 @@ function Console({ onLoggedOut }: { onLoggedOut: () => void }) {
   const o = poll.data;
   return (
     <>
-      <Toran className="h-6" />
+      <Lights className="h-6" />
       <div className="mx-auto max-w-6xl px-4 pt-2 pb-24">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-1.5 font-festive text-2xl">
-            <Diya className="h-8 w-8" />
-            {o?.settings.eventName ?? "Diwali Perks Auction"} · Admin
+            <Tree className="h-8 w-8" />
+            {o?.settings.eventName ?? "Christmas Perks Auction"} · Admin
           </h1>
           <div className="flex items-center gap-3 text-sm">
             {poll.offline && <span className="font-semibold text-bad">Reconnecting…</span>}

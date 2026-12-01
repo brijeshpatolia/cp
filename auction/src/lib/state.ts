@@ -1,6 +1,6 @@
 // Loads rows from Postgres and shapes them into the views the screens poll.
 import { db, type Sql } from "./db";
-import { LEVELS, type Level } from "./levels";
+import { compareLocations, groupByLocation } from "./locations";
 import { hashToken } from "./session";
 import { withDefaults, type Settings } from "./settings";
 import type {
@@ -41,6 +41,7 @@ export interface TeamRow {
   id: number;
   name: string;
   color: string;
+  location: string;
   table_no: number;
   reveal_order: number;
   coins: number;
@@ -50,8 +51,7 @@ export interface TeamRow {
 export interface MemberRow {
   id: number;
   name: string;
-  department: string;
-  level: Level;
+  location: string;
   team_id: number | null;
 }
 
@@ -100,10 +100,14 @@ export async function loadApp(sql: Sql, { lock = false } = {}): Promise<AppState
 }
 
 export const loadTeams = (sql: Sql) => sql<TeamRow[]>`
-  select id, name, color, table_no, reveal_order, coins, leader_id from teams order by table_no, id`;
+  select id, name, color, location, table_no, reveal_order, coins, leader_id from teams order by table_no, id`;
+
+// Teams by location (the organizers' order), then table.
+const byLocation = (teams: TeamRow[], listed: string[]) =>
+  [...teams].sort((a, b) => compareLocations(listed)(a.location, b.location) || a.table_no - b.table_no || a.id - b.id);
 
 export const loadMembers = (sql: Sql) => sql<MemberRow[]>`
-  select id, name, department, level, team_id from participants order by name, id`;
+  select id, name, location, team_id from participants order by name, id`;
 
 export const loadLots = (sql: Sql) => sql<LotRow[]>`
   select id, sort_order, title, emoji, description, mystery, start_price, step, duration_s, status,
@@ -180,12 +184,13 @@ export function coinsLeft(team: TeamRow, lots: LotRow[]) {
 
 export function buildTeamView(team: TeamRow, members: MemberRow[], lots: LotRow[]): TeamView {
   const own = members.filter((m) => m.team_id === team.id);
-  const view = (m: MemberRow): MemberView => ({ id: m.id, name: m.name, level: m.level });
+  const view = (m: MemberRow): MemberView => ({ id: m.id, name: m.name });
   const leader = own.find((m) => m.id === team.leader_id);
   return {
     id: team.id,
     name: team.name,
     color: team.color,
+    location: team.location,
     tableNo: team.table_no,
     revealOrder: team.reveal_order,
     coins: team.coins,
@@ -208,19 +213,10 @@ async function loadBids(sql: Sql, lotId: number, limit: number) {
 export async function getPublicState(): Promise<PublicState> {
   const sql = db();
   await sql`select settle_lots()`;
-  const [app, teams, members, lots, levelCounts, recent] = await Promise.all([
-    loadApp(sql),
-    loadTeams(sql),
-    loadMembers(sql),
-    loadLots(sql),
-    sql<{ level: Level; n: number }[]>`select level, count(*)::int as n from participants group by level`,
-    sql<{ id: number; name: string; level: Level }[]>`
-      select id, name, level from participants order by id desc limit 12`,
-  ]);
+  const [app, teams, members, lots] = await Promise.all([loadApp(sql), loadTeams(sql), loadMembers(sql), loadLots(sql)]);
   const lot = currentLot(lots);
   const bids = lot ? await loadBids(sql, lot.id, 30) : [];
-  const byLevel = Object.fromEntries(LEVELS.map((l) => [l, 0])) as Record<Level, number>;
-  for (const row of levelCounts) byLevel[row.level] = row.n;
+  const recent = [...members].sort((a, b) => b.id - a.id).slice(0, 12);
 
   return {
     serverTime: Date.now(),
@@ -233,8 +229,14 @@ export async function getPublicState(): Promise<PublicState> {
     teamCount: teams.length,
     peopleVersion: app.peopleVersion,
     antiSnipeSeconds: app.settings.antiSnipeSeconds,
-    stats: { registered: Object.values(byLevel).reduce((a, b) => a + b, 0), byLevel, recent },
-    teams: teams.filter((t) => teamVisible(app, t)).map((t) => buildTeamView(t, members, lots)),
+    stats: {
+      registered: members.length,
+      byLocation: groupByLocation(members, app.settings.locations).map((g) => ({ location: g.location, count: g.people.length })),
+      recent: recent.map((m) => ({ id: m.id, name: m.name, location: m.location })),
+    },
+    teams: byLocation(teams, app.settings.locations)
+      .filter((t) => teamVisible(app, t))
+      .map((t) => buildTeamView(t, members, lots)),
     lot: lot ? toLotView(lot, bids, false) : null,
     nextLot: (() => {
       const next = lots.find((l) => l.status === "queued");
@@ -253,7 +255,7 @@ export interface DeviceTokens {
 export async function resolveDevice(sql: Sql, tokens: DeviceTokens) {
   const [participant] = tokens.participant
     ? await sql<(MemberRow & { is_leader: boolean })[]>`
-        select p.id, p.name, p.department, p.level, p.team_id, coalesce(t.leader_id = p.id, false) as is_leader
+        select p.id, p.name, p.location, p.team_id, coalesce(t.leader_id = p.id, false) as is_leader
         from participants p left join teams t on t.id = p.team_id
         where p.token_hash = ${hashToken(tokens.participant)}`
     : [];
@@ -284,16 +286,14 @@ export async function getMeState(tokens: DeviceTokens): Promise<MeState> {
     serverTime: Date.now(),
     eventName: app.settings.eventName,
     currency: app.settings.currency,
-    participant: participant
-      ? { id: participant.id, name: participant.name, department: participant.department, level: participant.level }
-      : null,
+    participant: participant ? { id: participant.id, name: participant.name, location: participant.location } : null,
     team,
     isLeader: Boolean(team && participant?.is_leader),
     // A paddle QR comes from an organizer, so that phone may see its team before the reveal.
     bidTeam: device.viaPaddle ? teamView(device.bidTeamId) : visibleTeam(device.bidTeamId),
     checkinOpen: app.checkinOpen,
-    canChangeLevel: !participant?.team_id,
-    departments: app.settings.departments,
+    canChangeLocation: !participant?.team_id,
+    locations: app.settings.locations,
     peopleVersion: app.peopleVersion,
   };
 }
@@ -306,7 +306,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     loadTeams(sql),
     loadLots(sql),
     sql<(MemberRow & { has_device: boolean; created_at: Date })[]>`
-      select id, name, department, level, team_id, token_hash is not null as has_device, created_at
+      select id, name, location, team_id, token_hash is not null as has_device, created_at
       from participants order by id`,
     sql<{ team_id: number; n: number }[]>`select team_id, count(*)::int as n from paddles group by team_id`,
     sql<{ lot_id: number; n: number }[]>`select lot_id, count(*)::int as n from bids where not voided group by lot_id`,
@@ -323,16 +323,16 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     participants: participants.map((p) => ({
       id: p.id,
       name: p.name,
-      department: p.department,
-      level: p.level,
+      location: p.location,
       teamId: p.team_id,
       hasDevice: p.has_device,
       createdAt: p.created_at.getTime(),
     })),
-    teams: teams.map((t) => ({
+    teams: byLocation(teams, app.settings.locations).map((t) => ({
       id: t.id,
       name: t.name,
       color: t.color,
+      location: t.location,
       tableNo: t.table_no,
       revealOrder: t.reveal_order,
       coins: t.coins,

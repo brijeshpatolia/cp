@@ -1,19 +1,20 @@
 // Organizer actions. Each runs in one transaction that locks app_state first, so
 // concurrent admin actions and check-ins serialize in a consistent lock order.
 import { z } from "zod";
-import { balanceTeams, pickLeader, pickTeamForLateArrival, shuffle, type Person } from "./balance";
+import { makeTeams, pickLeader, pickSmallest, shuffle } from "./balance";
 import { transaction, type Sql } from "./db";
 import { HttpError } from "./http";
-import { LEVELS } from "./levels";
+import { groupByLocation, locationKey } from "./locations";
 import { hashToken, newToken } from "./session";
-import { settingsSchema, type LeaderRule } from "./settings";
+import { MAX_TEAM_SIZE, MIN_TEAM_SIZE, settingsSchema, teamSizeFor } from "./settings";
 import { loadApp, type AppState, type MemberRow } from "./state";
-import { TEAM_STYLES } from "./teamStyles";
+import { teamStyle } from "./teamStyles";
 import { BOARD_SCENES, PHASES } from "./types";
 
 const id = z.number().int().positive();
 const name = z.string().trim().min(1).max(40);
-const department = z.string().trim().max(40);
+const location = z.string().trim().max(40);
+const teamSize = z.number().int().min(MIN_TEAM_SIZE).max(MAX_TEAM_SIZE);
 const lotFields = {
   title: z.string().trim().min(1).max(80),
   emoji: z.string().trim().min(1).max(16),
@@ -35,20 +36,19 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("participant.add"),
     name,
-    department: department.default(""),
-    level: z.enum(LEVELS),
+    location: location.default(""),
     teamId: id.nullable().optional(),
   }),
   z.object({
     action: z.literal("participant.update"),
     id,
     name: name.optional(),
-    department: department.optional(),
-    level: z.enum(LEVELS).optional(),
+    location: location.optional(),
     teamId: id.nullable().optional(),
   }),
   z.object({ action: z.literal("participant.delete"), id }),
-  z.object({ action: z.literal("teams.generate"), teamCount: z.number().int().min(2).max(12) }),
+  // People per team at each location (by name); locations left out use their last size.
+  z.object({ action: z.literal("teams.generate"), sizes: z.record(z.string().max(40), teamSize).default({}) }),
   z.object({ action: z.literal("teams.clear") }),
   z.object({ action: z.literal("teams.setCoins"), coins: z.number().int().min(0).max(1_000_000) }),
   z.object({
@@ -101,31 +101,32 @@ export type AdminAction = z.infer<typeof actionSchema>;
 export const bumpPeople = (tx: Sql) => tx`update app_state set people_version = people_version + 1 where id = 1`;
 
 async function teamMembers(tx: Sql, teamId: number) {
-  return tx<MemberRow[]>`select id, name, department, level, team_id from participants where team_id = ${teamId}`;
+  return tx<MemberRow[]>`select id, name, location, team_id from participants where team_id = ${teamId}`;
 }
 
-// Gives the team a leader by the configured rule when it has none (or the
-// current one left the team). `force` re-rolls, avoiding the current leader if possible.
-export async function ensureLeader(tx: Sql, teamId: number, rule: LeaderRule, force = false) {
+// Gives the team a random leader when it has none (or the current one left the team).
+// `force` re-rolls, avoiding the current leader if possible.
+export async function ensureLeader(tx: Sql, teamId: number, force = false) {
   const [team] = await tx<{ leader_id: number | null }[]>`select leader_id from teams where id = ${teamId}`;
   if (!team) return;
   const members = await teamMembers(tx, teamId);
   const current = members.find((m) => m.id === team.leader_id);
   if (current && !force) return;
   const pool = force && members.length > 1 ? members.filter((m) => m.id !== team.leader_id) : members;
-  const leader = pickLeader(pool, rule);
+  const leader = pickLeader(pool);
   await tx`update teams set leader_id = ${leader?.id ?? null} where id = ${teamId}`;
 }
 
-// Puts a participant who arrives after the teams were made into the team that keeps
-// the balance best. Returns the chosen team id, or null when there are no teams yet.
-export async function placeLateArrival(tx: Sql, person: Person): Promise<number | null> {
-  const teams = await tx<{ id: number }[]>`select id from teams order by table_no, id`;
-  if (teams.length === 0) return null;
-  const members = await tx<MemberRow[]>`
-    select id, name, department, level, team_id from participants where team_id is not null and id <> ${person.id}`;
-  const grouped = teams.map((t) => members.filter((m) => m.team_id === t.id));
-  return teams[pickTeamForLateArrival(person, grouped)].id;
+// Puts someone who arrives after the teams were made into one of the smallest teams at
+// their location. Returns that team's id, or null when their location has no teams.
+export async function placeLateArrival(tx: Sql, person: { id: number; location: string }): Promise<number | null> {
+  const teams = await tx<{ id: number; location: string; members: number }[]>`
+    select t.id, t.location, count(p.id)::int as members
+    from teams t left join participants p on p.team_id = t.id and p.id <> ${person.id}
+    group by t.id order by t.location, t.table_no, t.id`;
+  const here = teams.filter((t) => locationKey(t.location) === locationKey(person.location));
+  if (here.length === 0) return null;
+  return here[pickSmallest(here.map((t) => t.members))].id;
 }
 
 async function assertNoAuctionActivity(tx: Sql) {
@@ -165,7 +166,6 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
   const action = actionSchema.parse(input);
   return transaction(async (tx) => {
     const app = await loadApp(tx, { lock: true });
-    const rule = app.settings.leaderRule;
 
     switch (action.action) {
       case "settings.update": {
@@ -204,35 +204,34 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
 
       case "participant.add": {
         const [person] = await tx<{ id: number }[]>`
-          insert into participants (name, department, level, team_id)
-          values (${action.name}, ${action.department}, ${action.level}, ${action.teamId ?? null}) returning id`;
+          insert into participants (name, location, team_id)
+          values (${action.name}, ${action.location}, ${action.teamId ?? null}) returning id`;
         if (action.teamId === undefined) {
-          const teamId = await placeLateArrival(tx, { id: person.id, level: action.level, department: action.department });
+          const teamId = await placeLateArrival(tx, { id: person.id, location: action.location });
           if (teamId) await tx`update participants set team_id = ${teamId} where id = ${person.id}`;
         }
         const [row] = await tx<{ team_id: number | null }[]>`select team_id from participants where id = ${person.id}`;
-        if (row.team_id) await ensureLeader(tx, row.team_id, rule);
+        if (row.team_id) await ensureLeader(tx, row.team_id);
         await bumpPeople(tx);
         return { id: person.id };
       }
 
       case "participant.update": {
         const [before] = await tx<MemberRow[]>`
-          select id, name, department, level, team_id from participants where id = ${action.id} for update`;
+          select id, name, location, team_id from participants where id = ${action.id} for update`;
         if (!before) throw new HttpError(404, "Person not found");
         await tx`
           update participants set
             name = ${action.name ?? before.name},
-            department = ${action.department ?? before.department},
-            level = ${action.level ?? before.level},
+            location = ${action.location ?? before.location},
             team_id = ${action.teamId === undefined ? before.team_id : action.teamId}
           where id = ${action.id}`;
         if (action.teamId !== undefined && action.teamId !== before.team_id) {
           if (before.team_id) {
             await tx`update teams set leader_id = null where id = ${before.team_id} and leader_id = ${action.id}`;
-            await ensureLeader(tx, before.team_id, rule);
+            await ensureLeader(tx, before.team_id);
           }
-          if (action.teamId) await ensureLeader(tx, action.teamId, rule);
+          if (action.teamId) await ensureLeader(tx, action.teamId);
         }
         await bumpPeople(tx);
         return {};
@@ -242,35 +241,45 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
         const [gone] = await tx<{ team_id: number | null }[]>`
           delete from participants where id = ${action.id} returning team_id`;
         if (!gone) throw new HttpError(404, "Person not found");
-        if (gone.team_id) await ensureLeader(tx, gone.team_id, rule);
+        if (gone.team_id) await ensureLeader(tx, gone.team_id);
         await bumpPeople(tx);
         return {};
       }
 
       case "teams.generate": {
         await assertNoAuctionActivity(tx);
-        const people = await tx<MemberRow[]>`select id, name, department, level, team_id from participants`;
-        if (people.length < action.teamCount) {
-          throw new HttpError(409, `Only ${people.length} people have checked in; that's not enough for ${action.teamCount} teams`);
-        }
+        const people = await tx<MemberRow[]>`select id, name, location, team_id from participants order by id`;
+        if (people.length === 0) throw new HttpError(409, "Nobody has checked in yet");
+        // Teams are made within each location, at that location's team size.
+        const sizeOf = (place: string) => {
+          const asked = Object.entries(action.sizes).find(([l]) => locationKey(l) === locationKey(place));
+          return asked ? asked[1] : teamSizeFor(app.settings, place);
+        };
+        const groups = groupByLocation(people, app.settings.locations).flatMap(({ location: place, people: here }) =>
+          makeTeams(here, sizeOf(place)).map((members, i) => ({ location: place, tableNo: i + 1, members })),
+        );
         await tx`delete from teams`;
-        const groups = balanceTeams(people, action.teamCount);
         // Teams are revealed on the big screen in a random order, for suspense.
         const revealOrder = shuffle(groups.map((_, i) => i));
-        for (const [index, members] of groups.entries()) {
-          const style = TEAM_STYLES[index % TEAM_STYLES.length];
+        for (const [index, group] of groups.entries()) {
+          const style = teamStyle(index);
           const [team] = await tx<{ id: number }[]>`
-            insert into teams (name, color, table_no, reveal_order, coins)
-            values (${style.name}, ${style.color}, ${index + 1}, ${revealOrder.indexOf(index) + 1}, ${app.settings.startingCoins})
+            insert into teams (name, color, location, table_no, reveal_order, coins)
+            values (${style.name}, ${style.color}, ${group.location}, ${group.tableNo}, ${revealOrder.indexOf(index) + 1},
+                    ${app.settings.startingCoins})
             returning id`;
-          const ids = members.map((m) => m.id);
-          await tx`update participants set team_id = ${team.id} where id in ${tx(ids)}`;
-          const leader = pickLeader(members, rule);
-          await tx`update teams set leader_id = ${leader?.id ?? null} where id = ${team.id}`;
+          await tx`update participants set team_id = ${team.id} where id in ${tx(group.members.map((m) => m.id))}`;
+          await tx`update teams set leader_id = ${pickLeader(group.members)?.id ?? null} where id = ${team.id}`;
+        }
+        // Remember the sizes used, so the Teams tab offers them again next time.
+        const teamSizes = { ...app.settings.teamSizes };
+        for (const place of new Set(groups.map((g) => g.location))) {
+          for (const old of Object.keys(teamSizes)) if (locationKey(old) === locationKey(place)) delete teamSizes[old];
+          if (place) teamSizes[place] = sizeOf(place);
         }
         await tx`
           update app_state set
-            settings = jsonb_set(settings, '{teamCount}', ${tx.json(action.teamCount)}::jsonb),
+            settings = ${tx.json({ ...app.settings, teamSizes })},
             reveal_count = 0,
             phase = case when phase = 'checkin' then 'checkin' else 'teams' end,
             board_scene = case when phase = 'checkin' then board_scene else 'reveal' end
@@ -319,7 +328,7 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
       }
 
       case "team.rerollLeader":
-        await ensureLeader(tx, action.teamId, rule, true);
+        await ensureLeader(tx, action.teamId, true);
         await bumpPeople(tx);
         return {};
 

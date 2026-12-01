@@ -39,13 +39,12 @@ describe.skipIf(!url)("database connections through a Supabase-like pooler", () 
     const { runAdminAction: admin } = await import("@/lib/admin");
     const { register, placeBid } = await import("@/lib/participant");
     const state = await import("@/lib/state");
-    const levels = ["Analyst", "Associate", "VP", "Director", "MD"] as const;
     const checkIn = (name: string, i: number) =>
-      register(undefined, { name, department: "Ops", level: levels[i % levels.length] }).then((r) => r.token!);
+      register(undefined, { name, location: i % 3 ? "Mumbai" : "Pune" }).then((r) => r.token!);
 
     async function eventInMiniature() {
       const tokens = await Promise.all(Array.from({ length: 40 }, (_, i) => checkIn(`Person ${i}`, i)));
-      await admin({ action: "teams.generate", teamCount: 5 });
+      await admin({ action: "teams.generate", sizes: { Mumbai: 8, Pune: 8 } });
       await admin({ action: "reveal.all" });
       const lot = (await admin({ action: "lot.create", title: "Unlimited WFH", startPrice: 100, step: 10, durationS: 60 })) as { id: number };
       await admin({ action: "lot.start", id: lot.id });

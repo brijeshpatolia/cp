@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Yatra_One } from "next/font/google";
+import { Geist, Geist_Mono, Mountains_of_Christmas } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,30 +12,30 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Festive display face for headings; also covers Devanagari (शुभ दीपावली).
-const yatra = Yatra_One({
-  variable: "--font-yatra",
-  weight: "400",
-  subsets: ["latin", "devanagari"],
+// Festive display face for headings, team names and the big screen.
+const christmas = Mountains_of_Christmas({
+  variable: "--font-christmas",
+  weight: "700",
+  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "Diwali Perks Auction",
-  description: "Check in, meet your team, and bid for perks. Happy Diwali!",
+  title: "Christmas Perks Auction",
+  description: "Check in, meet your team, and bid for perks. Merry Christmas!",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fff7ea" },
-    { media: "(prefers-color-scheme: dark)", color: "#1b0a1e" },
+    { media: "(prefers-color-scheme: light)", color: "#fbf8f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1a14" },
   ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${yatra.variable} h-full antialiased`}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${christmas.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
     </html>
   );

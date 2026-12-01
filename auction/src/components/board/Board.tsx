@@ -4,17 +4,16 @@ import confetti from "canvas-confetti";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, formatClock, useLocalPref, useOrigin, usePoll, useTicker, useWakeLock } from "@/lib/client";
 import { readableOn } from "@/lib/color";
-import { LEVELS_SENIOR_FIRST } from "@/lib/levels";
+import { locationKey } from "@/lib/locations";
 import { rankTeams } from "@/lib/ranking";
 import type { LotView, PublicState, TeamView } from "@/lib/types";
-import { Diya, DiyaRow, Rangoli, Toran } from "../festive";
+import { CHRISTMAS_COLORS, Lights, Snowfall, Snowflake, Tree, TreeRow } from "../festive";
 import { QrCode } from "../QrCode";
 import { TeamDot } from "../ui";
 import { sounds } from "./sound";
 
 type Theme = "light" | "dark";
 
-const FESTIVE_COLORS = ["#fbbf24", "#f59e0b", "#ea580c", "#db2777", "#fde68a"];
 
 export function Board() {
   const poll = usePoll<PublicState>("/api/state", 500);
@@ -24,7 +23,7 @@ export function Board() {
   useWakeLock();
 
   // A projector on a whiteboard washes out dark backgrounds, so the light
-  // "festive day" theme is the default; "Diwali night" suits a TV.
+  // "snowy day" theme is the default; "silent night" suits a TV.
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", theme === "dark");
@@ -37,12 +36,13 @@ export function Board() {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden text-ink">
-      <Toran className="h-[5.5vh]" />
-      <div className="flex min-h-0 flex-1 flex-col px-[3vw] pt-[1.5vh] pb-[3vh]">
+      <Snowfall />
+      <Lights className="h-[5.5vh]" />
+      <div className="relative flex min-h-0 flex-1 flex-col px-[3vw] pt-[1.5vh] pb-[3vh]">
         <header className="flex items-center justify-between gap-4 text-[2.2vh] font-semibold text-muted">
           <span className="flex items-center gap-[0.6vw] font-festive text-[2.8vh] text-ink">
-            <Diya className="h-[3.6vh] w-[3.6vh]" />
-            {s?.eventName ?? "Diwali Perks Auction"}
+            <Tree className="h-[3.6vh] w-[3.6vh]" />
+            {s?.eventName ?? "Christmas Perks Auction"}
           </span>
           <span className="flex items-center gap-3">
             <span className={poll.offline ? "font-bold text-bad" : ""}>
@@ -58,7 +58,7 @@ export function Board() {
               >
                 {soundOn ? "🔊" : "🔇"}
               </SmallButton>
-              <SmallButton label={theme === "light" ? "Diwali night theme" : "Festive day theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
+              <SmallButton label={theme === "light" ? "Silent night theme" : "Snowy day theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
                 {theme === "light" ? "☾" : "☀"}
               </SmallButton>
               <SmallButton
@@ -73,8 +73,8 @@ export function Board() {
         <main className="relative min-h-0 flex-1">
           {!s ? (
             <Center>
-              <DiyaRow count={3} />
-              <p className="text-[4vh] text-muted">Lighting the diyas…</p>
+              <TreeRow count={3} />
+              <p className="text-[4vh] text-muted">Lighting the tree…</p>
             </Center>
           ) : s.board.scene === "checkin" ? (
             <CheckinScene s={s} joinUrl={joinUrl} />
@@ -86,9 +86,9 @@ export function Board() {
             <LeaderboardScene s={s} />
           ) : (
             <Center>
-              <CornerRangoli />
+              <CornerSnowflakes />
               <p className="max-w-[80vw] text-center font-festive text-[10vh] leading-tight">{s.board.message || "…"}</p>
-              <DiyaRow count={5} className="h-[8vh] w-[8vh]" />
+              <TreeRow count={5} className="h-[8vh] w-[8vh]" />
             </Center>
           )}
         </main>
@@ -147,15 +147,15 @@ function useBoardEffects(s: PublicState | null | undefined, soundOn: boolean) {
     seen.current = { lotId: lot?.id, topBid: lot?.top?.amount, status: lot?.status, phase: s?.phase };
     if (!prev || !s) return; // first load: don't replay what already happened
     if (s.phase === "results" && prev.phase !== "results") {
-      if (soundOn) sounds.bell();
-      fireworks(FESTIVE_COLORS, 6000);
+      if (soundOn) sounds.carol();
+      fireworks(CHRISTMAS_COLORS, 6000);
       return;
     }
     if (!lot || prev.lotId !== lot.id) return;
     if (lot.top && lot.top.amount !== prev.topBid && soundOn) sounds.bid();
     if (lot.status === "sold" && prev.status !== "sold") {
       if (soundOn) sounds.gavel();
-      const color = s.teams.find((t) => t.id === lot.winnerTeamId)?.color ?? "#9f1d45";
+      const color = s.teams.find((t) => t.id === lot.winnerTeamId)?.color ?? "#b3122e";
       const k = screenScale();
       confetti({
         particleCount: 160,
@@ -164,11 +164,11 @@ function useBoardEffects(s: PublicState | null | undefined, soundOn: boolean) {
         gravity: k,
         scalar: k,
         origin: { x: 0.35, y: 0.75 },
-        colors: [color, ...FESTIVE_COLORS],
+        colors: [color, ...CHRISTMAS_COLORS],
         shapes: ["star", "circle"],
         disableForReducedMotion: true,
       });
-      fireworks([color, ...FESTIVE_COLORS], 2500);
+      fireworks([color, ...CHRISTMAS_COLORS], 2500);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` captures every change that matters
   }, [key, soundOn]);
@@ -178,39 +178,44 @@ function Center({ children }: { children: ReactNode }) {
   return <div className="relative flex h-full flex-col items-center justify-center gap-[2.4vh]">{children}</div>;
 }
 
-function CornerRangoli() {
+function CornerSnowflakes() {
   return (
     <>
-      <Rangoli className="animate-spin-slow pointer-events-none absolute -bottom-[18vh] -left-[14vh] h-[56vh] w-[56vh]" />
-      <Rangoli className="animate-spin-slow pointer-events-none absolute -right-[14vh] -bottom-[18vh] h-[56vh] w-[56vh]" />
+      <Snowflake className="animate-spin-slow pointer-events-none absolute -bottom-[18vh] -left-[14vh] h-[56vh] w-[56vh]" />
+      <Snowflake className="animate-spin-slow pointer-events-none absolute -right-[14vh] -bottom-[18vh] h-[56vh] w-[56vh]" />
     </>
   );
 }
 
+// Locations are shown on teams only when there's more than one.
+const manyLocations = (teams: TeamView[]) => new Set(teams.map((t) => locationKey(t.location))).size > 1;
+
 function CheckinScene({ s, joinUrl }: { s: PublicState; joinUrl: string }) {
   return (
     <div className="relative grid h-full grid-cols-[auto_1fr] items-center gap-[5vw]">
-      <Rangoli className="animate-spin-slow pointer-events-none absolute -right-[12vh] -bottom-[20vh] h-[62vh] w-[62vh]" />
+      <Snowflake className="animate-spin-slow pointer-events-none absolute -right-[12vh] -bottom-[20vh] h-[62vh] w-[62vh]" />
       <div className="relative flex flex-col items-center gap-[1.8vh]">
         <p className="font-festive text-[5.5vh] leading-none">Scan to join</p>
-        <div className="rounded-[2.6vh] bg-gradient-to-br from-[#f59e0b] via-[#fbbf24] to-[#db2777] p-[0.9vh] shadow-xl">
+        <div className="rounded-[2.6vh] bg-gradient-to-br from-[#b3122e] via-[#f2c14e] to-[#1e8a4c] p-[0.9vh] shadow-xl">
           <QrCode value={joinUrl} className="h-[52vh]" />
         </div>
         <p className="text-[2.6vh] font-semibold text-muted">{joinUrl.replace(/^https?:\/\//, "")}</p>
       </div>
       <div className="relative flex min-w-0 flex-col gap-[2.6vh]">
-        <p className="font-festive text-[4.6vh] leading-tight text-accent">शुभ दीपावली · Happy Diwali</p>
+        <p className="font-festive text-[4.6vh] leading-tight text-accent">Merry Christmas! 🎄</p>
         <div>
           <p className="tabular text-[20vh] leading-none font-black">{s.stats.registered}</p>
           <p className="text-[4vh] font-bold text-muted">checked in{!s.checkinOpen && " · check-in closed"}</p>
         </div>
-        <div className="flex flex-wrap gap-[1vw] text-[2.6vh]">
-          {LEVELS_SENIOR_FIRST.map((l) => (
-            <span key={l} className="rounded-full border border-line bg-surface px-[1.2vw] py-[0.6vh] font-semibold">
-              {l} <span className="tabular text-muted">{s.stats.byLevel[l]}</span>
-            </span>
-          ))}
-        </div>
+        {s.stats.byLocation.length > 0 && (
+          <div className="flex flex-wrap gap-[1vw] text-[2.6vh]">
+            {s.stats.byLocation.map((l) => (
+              <span key={l.location} className="rounded-full border border-line bg-surface px-[1.2vw] py-[0.6vh] font-semibold">
+                📍 {l.location || "No location"} <span className="tabular text-muted">{l.count}</span>
+              </span>
+            ))}
+          </div>
+        )}
         <ul className="flex flex-wrap gap-[0.8vw] text-[2.6vh]">
           {s.stats.recent.map((p) => (
             <li key={p.id} className="animate-slide-up rounded-xl border border-line bg-surface px-[1vw] py-[0.6vh]">
@@ -243,20 +248,22 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
   const revealed = [...s.teams].sort((a, b) => a.revealOrder - b.revealOrder);
   const latest = revealed.at(-1);
   if (latest && revealed.length >= s.teamCount && serverNow() >= allFrom) {
-    return <AllTeams teams={[...revealed].sort((a, b) => a.tableNo - b.tableNo)} />;
+    return <AllTeams teams={s.teams} />; // by location, then table
   }
   if (!latest) {
     return (
       <Center>
-        <CornerRangoli />
+        <CornerSnowflakes />
         <p className="text-[3.6vh] font-bold tracking-[0.3em] text-muted uppercase">{s.teamCount} teams</p>
         <p className="text-center font-festive text-[12vh] leading-none">Who&apos;s on your team?</p>
-        <DiyaRow count={7} className="h-[8vh] w-[8vh]" />
+        <TreeRow count={7} className="h-[8vh] w-[8vh]" />
         <p className="text-[3.2vh] text-muted">Watch this screen, and your phone.</p>
       </Center>
     );
   }
   const ink = readableOn(latest.color);
+  const multiLocation = s.stats.byLocation.length > 1;
+  const showLocation = latest.location && multiLocation;
   return (
     <div className="grid h-full grid-cols-[1fr_auto] gap-[2.5vw] pt-[1.5vh]">
       <div key={latest.id} className="animate-pop-in flex min-h-0 flex-col overflow-hidden rounded-[2vh] border border-line bg-surface shadow-xl">
@@ -264,12 +271,13 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
           className="relative flex items-end justify-between gap-[2vw] overflow-hidden px-[2.5vw] py-[3vh]"
           style={{ background: latest.color, color: ink }}
         >
-          <Rangoli opacity="0.28" className="animate-spin-slow pointer-events-none absolute -top-[10vh] right-[18vw] h-[34vh] w-[34vh]" />
+          <Snowflake color={ink} opacity="0.2" className="animate-spin-slow pointer-events-none absolute -top-[10vh] right-[18vw] h-[34vh] w-[34vh]" />
           <div className="relative min-w-0">
             <p className="text-[2.4vh] font-bold tracking-[0.25em] uppercase opacity-90">
               Team {latest.revealOrder} of {s.teamCount}
+              {showLocation && ` · ${latest.location}`}
             </p>
-            <p className="truncate font-festive text-[min(10vh,6vw)] leading-[1.2]">{latest.name}</p>
+            <p className="truncate font-festive text-[min(10vh,6vw)] leading-[1.45]">{latest.name}</p>
           </div>
           <div className="relative shrink-0 text-right">
             <p className="text-[2.4vh] font-bold tracking-[0.25em] uppercase opacity-90">Table</p>
@@ -278,12 +286,9 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
         </div>
         <ul className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-[3vw] gap-y-[2.4vh] px-[2.5vw] py-[3.5vh] text-[min(4.2vh,2.7vw)]">
           {latest.members.map((m, i) => (
-            <li key={m.id} className="animate-slide-up flex items-baseline justify-between gap-3" style={{ animationDelay: `${i * 90}ms` }}>
-              <span className="truncate font-bold">
-                {latest.leader?.id === m.id && "👑 "}
-                {m.name}
-              </span>
-              <span className="shrink-0 text-[min(2.6vh,1.6vw)] font-semibold text-muted">{m.level}</span>
+            <li key={m.id} className="animate-slide-up truncate font-bold" style={{ animationDelay: `${i * 90}ms` }}>
+              {latest.leader?.id === m.id && "👑 "}
+              {m.name}
             </li>
           ))}
         </ul>
@@ -299,7 +304,9 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
             <div key={t.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-[1.2vh] text-[min(2.6vh,1.9vw)]">
               <TeamDot color={t.color} className="h-[2vh] w-[2vh]" />
               <span className="flex-1 truncate font-bold">{t.name}</span>
-              <span className="text-muted">T{t.tableNo}</span>
+              <span className="shrink-0 text-muted">
+                {t.location && multiLocation ? `${t.location} · ` : ""}T{t.tableNo}
+              </span>
             </div>
           ))}
       </div>
@@ -307,16 +314,30 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
   );
 }
 
+// Columns for n cards that let the biggest team's names be largest. The cards share
+// about 94vw × 80vh; each spends about 11vh on its header. Sizes are in vh.
+function bestColumns(n: number, most: number, aspect: number) {
+  let best = { cols: 1, size: 0 };
+  for (let cols = 1; cols <= n; cols++) {
+    const width = (94 * aspect) / cols;
+    const height = 80 / Math.ceil(n / cols);
+    const size = Math.min((0.72 * (height - 11)) / most, 0.09 * width, 3.6);
+    if (size > best.size + 0.01) best = { cols, size };
+  }
+  return best.cols;
+}
+
 // Every team at once, so the whole room can find their names and tables together.
 function AllTeams({ teams }: { teams: TeamView[] }) {
   const n = teams.length;
-  const cols = n <= 4 ? n : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 6;
-  const rows = Math.ceil(n / cols);
   const most = Math.max(4, ...teams.map((t) => t.members.length));
+  const cols = bestColumns(n, most, window.innerWidth / window.innerHeight);
+  const rows = Math.ceil(n / cols);
+  const showLocation = manyLocations(teams);
   // Team names fit the card's width on one line, all at the size the longest one allows
-  // (the festive font runs up to about 0.58 em per letter).
+  // (the festive font runs up to about 0.47 em per letter in the team names).
   const longest = Math.max(...teams.map((t) => t.name.length));
-  const nameSize = `min(4.2vh, calc(90cqw / ${(0.58 * longest).toFixed(2)}))`;
+  const nameSize = `min(4.2vh, calc(90cqw / ${(0.5 * longest).toFixed(2)}))`;
   return (
     <div
       className="grid h-full gap-[1.2vw] pt-[1vh]"
@@ -341,6 +362,11 @@ function AllTeams({ teams }: { teams: TeamView[] }) {
                 <span className="tabular font-black" style={{ fontSize: "min(4.4vh, 13cqw)" }}>
                   {t.tableNo}
                 </span>
+                {showLocation && (
+                  <span className="min-w-0 truncate font-bold opacity-90" style={{ fontSize: "min(2vh, 6.5cqw)" }}>
+                    📍 {t.location}
+                  </span>
+                )}
               </p>
             </div>
             {/* Sized so the biggest team's names all fit, the same size on every card. */}
@@ -366,10 +392,11 @@ function AllTeams({ teams }: { teams: TeamView[] }) {
 
 function LotScene({ s, serverNow }: { s: PublicState; serverNow: () => number }) {
   const lot = s.lot;
+  const coins = coinLayout(s.teams.length);
   if (!lot) {
     return (
       <Center>
-        <CornerRangoli />
+        <CornerSnowflakes />
         <p className="text-[3.6vh] font-bold tracking-[0.3em] text-muted uppercase">{s.nextLot ? "First up" : "The auction"}</p>
         {s.nextLot ? (
           <>
@@ -379,7 +406,7 @@ function LotScene({ s, serverNow }: { s: PublicState; serverNow: () => number })
         ) : (
           <p className="font-festive text-[9vh]">Starting soon</p>
         )}
-        <DiyaRow count={5} />
+        <TreeRow count={5} />
       </Center>
     );
   }
@@ -387,8 +414,8 @@ function LotScene({ s, serverNow }: { s: PublicState; serverNow: () => number })
     <div className="grid h-full grid-cols-[1fr_32vw] gap-[3vw] pt-[1.5vh]">
       <LotHero s={s} lot={lot} serverNow={serverNow} />
       <div className="flex min-h-0 flex-col gap-[2.5vh]">
-        <BidTicker s={s} lot={lot} />
-        <CoinTable s={s} lot={lot} />
+        <BidTicker s={s} lot={lot} max={bidsThatFit(coins.height)} />
+        <CoinTable s={s} lot={lot} layout={coins} />
       </div>
     </div>
   );
@@ -457,7 +484,7 @@ function LotHero({ s, lot, serverNow }: { s: PublicState; lot: LotView; serverNo
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
             className="animate-stamp rounded-[2vh] border-[1vh] px-[3.5vw] py-[1.5vh] text-center shadow-2xl"
-            style={{ borderColor: "#fbbf24", background: winner.color, color: readableOn(winner.color) }}
+            style={{ borderColor: "#f2c14e", background: winner.color, color: readableOn(winner.color) }}
           >
             <p className="font-festive text-[16vh] leading-none">SOLD!</p>
             <p className="font-festive text-[5vh]">to {winner.name}</p>
@@ -489,7 +516,7 @@ function CountdownRing({ left, total, paused }: { left: number; total: number; p
           cy="50"
           r={r}
           fill="none"
-          stroke={urgent ? "var(--bad)" : "#f59e0b"}
+          stroke={urgent ? "var(--bad)" : "#e0a526"}
           strokeWidth="7"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -513,15 +540,28 @@ function CountdownRing({ left, total, paused }: { left: number; total: number; p
   );
 }
 
-function BidTicker({ s, lot }: { s: PublicState; lot: LotView }) {
+// The coins table: a row per team (in two columns past 16 teams), each up to 4.15vh,
+// in at most 50vh. Its height (in vh) tells the bid list above how much room it has.
+function coinLayout(teams: number) {
+  const cols = teams > 16 ? 2 : 1;
+  const rows = Math.ceil(teams / cols);
+  const pitch = Math.min(4.15, 50 / Math.max(rows, 1));
+  return { cols, pitch, height: 4.6 + rows * pitch };
+}
+
+// How many bids fit above the coins table: each takes about 7.3vh, the title 4.4vh, out
+// of the ~82vh column less its 2.5vh gap.
+const bidsThatFit = (coinsHeight: number) => Math.max(1, Math.min(4, Math.floor((82 - 2.5 - coinsHeight - 4.4) / 7.3)));
+
+function BidTicker({ s, lot, max }: { s: PublicState; lot: LotView; max: number }) {
   return (
-    <div className="min-h-0">
+    <div className="min-h-0 flex-1 overflow-hidden">
       <p className="mb-[1vh] text-[2.4vh] font-bold tracking-[0.2em] text-muted uppercase">Bids</p>
       {lot.bids.length === 0 ? (
         <p className="text-[3vh] text-muted">No bids yet</p>
       ) : (
         <ul className="flex flex-col gap-[0.8vh]">
-          {lot.bids.slice(0, 4).map((b, i) => {
+          {lot.bids.slice(0, max).map((b, i) => {
             const team = teamById(s, b.teamId);
             return (
               <li
@@ -542,13 +582,17 @@ function BidTicker({ s, lot }: { s: PublicState; lot: LotView }) {
   );
 }
 
-function CoinTable({ s, lot }: { s: PublicState; lot: LotView }) {
+function CoinTable({ s, lot, layout }: { s: PublicState; lot: LotView; layout: ReturnType<typeof coinLayout> }) {
   const teams = [...s.teams].sort((a, b) => b.coinsLeft - a.coinsLeft);
   const max = Math.max(1, ...s.teams.map((t) => t.coins));
+  const { cols, pitch } = layout;
   return (
-    <div className="mt-auto">
+    <div className="shrink-0">
       <p className="mb-[1vh] text-[2.4vh] font-bold tracking-[0.2em] text-muted uppercase">{s.currency} left</p>
-      <ul className="flex flex-col gap-[0.7vh]">
+      <ul
+        className="grid gap-x-[2vw]"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, rowGap: `${(pitch * 0.169).toFixed(2)}vh` }}
+      >
         {teams.map((t) => {
           // While bidding is open, fade teams that can't afford the next bid (but not the top bidder).
           const open = lot.status === "live" || lot.status === "paused";
@@ -556,12 +600,16 @@ function CoinTable({ s, lot }: { s: PublicState; lot: LotView }) {
           return (
             <li
               key={t.id}
-              className={`grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto] items-center gap-3 text-[2.3vh] ${short ? "opacity-40" : ""}`}
+              className={`grid items-center gap-3 ${cols === 1 ? "grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)_auto]"} ${short ? "opacity-40" : ""}`}
+              style={{ fontSize: `${(pitch * 0.554).toFixed(2)}vh` }}
             >
+              {cols > 1 && <TeamDot color={t.color} className="h-[1.4vh] w-[1.4vh]" />}
               <span className="truncate font-semibold">{t.name}</span>
-              <span className="h-[1.4vh] overflow-hidden rounded-full bg-surface-2">
-                <span className="block h-full rounded-full" style={{ width: `${(t.coinsLeft / max) * 100}%`, background: t.color }} />
-              </span>
+              {cols === 1 && (
+                <span className="h-[1.4vh] overflow-hidden rounded-full bg-surface-2">
+                  <span className="block h-full rounded-full" style={{ width: `${(t.coinsLeft / max) * 100}%`, background: t.color }} />
+                </span>
+              )}
               <span className="tabular text-right font-bold">{fmt(t.coinsLeft)}</span>
             </li>
           );
@@ -576,10 +624,10 @@ function LeaderboardScene({ s }: { s: PublicState }) {
   const final = s.phase === "results";
   return (
     <div className="relative flex h-full flex-col pt-[1.5vh]">
-      {final && <Rangoli className="animate-spin-slow pointer-events-none absolute -top-[16vh] -right-[12vh] h-[48vh] w-[48vh]" />}
+      {final && <Snowflake className="animate-spin-slow pointer-events-none absolute -top-[16vh] -right-[12vh] h-[48vh] w-[48vh]" />}
       <div className="relative flex items-end gap-[1.5vw]">
         <p className="font-festive text-[8vh] leading-none">{final ? "🏆 Final results" : "Standings"}</p>
-        {final && <p className="pb-[0.8vh] font-festive text-[4vh] text-accent">Happy Diwali! शुभ दीपावली</p>}
+        {final && <p className="pb-[0.8vh] font-festive text-[4vh] text-accent">Merry Christmas & Happy New Year!</p>}
       </div>
       <ol className="relative mt-[3vh] grid min-h-0 flex-1 auto-rows-fr gap-[1.2vh]">
         {ranked.map((t, i) => (

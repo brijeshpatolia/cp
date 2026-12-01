@@ -3,14 +3,12 @@ import { z } from "zod";
 import { bumpPeople, ensureLeader, placeLateArrival } from "./admin";
 import { db, transaction } from "./db";
 import { HttpError } from "./http";
-import { LEVELS } from "./levels";
 import { hashToken, newToken } from "./session";
 import { loadApp, resolveDevice, type DeviceTokens } from "./state";
 
 export const registerSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name").max(40),
-  department: z.string().trim().max(40).default(""),
-  level: z.enum(LEVELS, { message: "Please pick your position" }),
+  location: z.string().trim().min(1, "Please enter your location").max(40),
 });
 
 type CheckIn = { ok: true; added: boolean } | { ok: false; error: "closed" | "late" };
@@ -24,26 +22,27 @@ export async function register(existingToken: string | undefined, input: unknown
   // check_in in db/schema.sql).
   const [{ r }] = await db()<{ r: CheckIn }[]>`
     select check_in(${existingToken ? hashToken(existingToken) : null}, ${hashToken(token)},
-                    ${data.name}, ${data.department}, ${data.level}) as r`;
+                    ${data.name}, ${data.location}) as r`;
   if (r.ok) return { token: r.added ? token : null };
   if (r.error === "closed") throw new HttpError(403, "Check-in is closed. Please find an organizer.");
   return checkInLate(token, data);
 }
 
-// Someone checking in after the teams were made joins the team that keeps the balance best.
+// Someone checking in after the teams were made joins one of the smallest teams at their
+// location (or no team yet, if their location has none: an organizer places them).
 function checkInLate(token: string, data: z.infer<typeof registerSchema>): Promise<{ token: string }> {
   return transaction(async (tx) => {
     const app = await loadApp(tx, { lock: true });
     if (!app.checkinOpen) throw new HttpError(403, "Check-in is closed. Please find an organizer.");
 
     const [person] = await tx<{ id: number }[]>`
-      insert into participants (name, department, level, token_hash)
-      values (${data.name}, ${data.department}, ${data.level}, ${hashToken(token)})
+      insert into participants (name, location, token_hash)
+      values (${data.name}, ${data.location}, ${hashToken(token)})
       returning id`;
-    const teamId = await placeLateArrival(tx, { id: person.id, level: data.level, department: data.department });
+    const teamId = await placeLateArrival(tx, { id: person.id, location: data.location });
     if (teamId) {
       await tx`update participants set team_id = ${teamId} where id = ${person.id}`;
-      await ensureLeader(tx, teamId, app.settings.leaderRule);
+      await ensureLeader(tx, teamId);
       await bumpPeople(tx);
     }
     return { token };

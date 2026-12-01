@@ -2,29 +2,26 @@
 
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/client";
-import { LEADER_RULES, type LeaderRule, type Settings } from "@/lib/settings";
+import { MAX_TEAM_SIZE, MIN_TEAM_SIZE, type Settings } from "@/lib/settings";
 import { Button, Card, inputClass, Label } from "../ui";
 import type { TabProps } from "./AdminApp";
 
-const RULE_LABELS: Record<LeaderRule, string> = {
-  random: "Random member",
-  junior: "Most junior (the analyst spends the MD's money!)",
-  senior: "Most senior",
-};
-
 export function SettingsTab({ o, act, onLoggedOut }: TabProps & { onLoggedOut: () => void }) {
   const [draft, setDraft] = useState<Settings>(o.settings);
-  const [departments, setDepartments] = useState(o.settings.departments.join("\n"));
+  const [locations, setLocations] = useState(o.settings.locations.join("\n"));
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const num = (key: keyof Settings) => (e: React.ChangeEvent<HTMLInputElement>) => set(key, Number(e.target.value) as never);
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const list = departments
+    const list = locations
       .split("\n")
       .map((d) => d.trim())
       .filter(Boolean);
-    await act({ action: "settings.update", settings: { ...draft, departments: list } });
+    // Per-location team sizes are set on the Teams tab, so they're left as they are here.
+    const settings: Partial<Settings> = { ...draft, locations: list };
+    delete settings.teamSizes;
+    await act({ action: "settings.update", settings });
   }
 
   return (
@@ -45,18 +42,16 @@ export function SettingsTab({ o, act, onLoggedOut }: TabProps & { onLoggedOut: (
             <input id="coins" type="number" min={1} className={inputClass} value={draft.startingCoins} onChange={num("startingCoins")} />
           </div>
           <div>
-            <Label htmlFor="teamCount">Default number of teams</Label>
-            <input id="teamCount" type="number" min={2} max={12} className={inputClass} value={draft.teamCount} onChange={num("teamCount")} />
-          </div>
-          <div>
-            <Label htmlFor="leaderRule">Leader is</Label>
-            <select id="leaderRule" className={inputClass} value={draft.leaderRule} onChange={(e) => set("leaderRule", e.target.value as LeaderRule)}>
-              {LEADER_RULES.map((r) => (
-                <option key={r} value={r}>
-                  {RULE_LABELS[r]}
-                </option>
-              ))}
-            </select>
+            <Label htmlFor="teamSize">Default team size (most people per team)</Label>
+            <input
+              id="teamSize"
+              type="number"
+              min={MIN_TEAM_SIZE}
+              max={MAX_TEAM_SIZE}
+              className={inputClass}
+              value={draft.teamSize}
+              onChange={num("teamSize")}
+            />
           </div>
           <div>
             <Label htmlFor="antiSnipe">Anti-snipe (seconds)</Label>
@@ -79,11 +74,19 @@ export function SettingsTab({ o, act, onLoggedOut }: TabProps & { onLoggedOut: (
             <input id="defDuration" type="number" min={5} max={3600} className={inputClass} value={draft.defaultDuration} onChange={num("defaultDuration")} />
           </div>
           <div className="sm:col-span-2">
-            <Label htmlFor="departments">Departments for the check-in form, one per line (leave empty for free text)</Label>
-            <textarea id="departments" rows={4} className={inputClass} value={departments} onChange={(e) => setDepartments(e.target.value)} />
+            <Label htmlFor="locations">Locations for the check-in form, one per line (leave empty to let people type theirs)</Label>
+            <textarea
+              id="locations"
+              rows={4}
+              className={inputClass}
+              placeholder={"Mumbai\nPune\nBengaluru"}
+              value={locations}
+              onChange={(e) => setLocations(e.target.value)}
+            />
           </div>
           <p className="text-xs text-muted sm:col-span-2">
-            A bid in the last {draft.antiSnipeSeconds} s resets the clock to {draft.antiSnipeSeconds} s. Changing starting {draft.currency} only
+            Each location&apos;s team size can be changed on the Teams tab. A bid in the last {draft.antiSnipeSeconds} s resets the
+            clock to {draft.antiSnipeSeconds} s. Changing starting {draft.currency} only
             affects teams made after saving; use the button on the right to update existing teams.
           </p>
           <Button type="submit" className="sm:col-span-2">

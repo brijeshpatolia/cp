@@ -1,5 +1,4 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { Level } from "@/lib/levels";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger" | "ghost";
@@ -41,20 +40,6 @@ export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: st
     <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-muted">
       {children}
     </label>
-  );
-}
-
-const SENIOR: Level[] = ["Director", "MD"];
-
-export function LevelBadge({ level }: { level: Level }) {
-  return (
-    <span
-      className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
-        SENIOR.includes(level) ? "bg-ink text-bg" : "bg-surface-2 text-muted"
-      }`}
-    >
-      {level}
-    </span>
   );
 }
 

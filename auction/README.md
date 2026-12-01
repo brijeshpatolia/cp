@@ -1,10 +1,10 @@
 # Office Auction
 
-A phone-first web app for an office event of up to ~80 people. Everyone checks in by
-scanning a QR code, the app deals them into balanced teams (mixing Analysts, Associates,
-VPs, Directors and MDs, and departments), each team gets the same coins, and team leaders
-bid for perks ("Unlimited work from home", …) from their phones while the big screen
-shows the action.
+A phone-first web app for an office event of up to ~80 people, across one or more
+locations. Everyone checks in by scanning a QR code with just their name and location, the
+app shuffles each location's people into teams of the size the organizers choose for it,
+each team gets the same coins, and team leaders bid for perks ("Unlimited work from
+home", …) from their phones while the big screen shows the action.
 
 | Page | Who | What |
 | --- | --- | --- |
@@ -12,11 +12,12 @@ shows the action.
 | `/board` | The projector / TV | Check-in QR and counter, team reveal, live perk with countdown, SOLD!, standings |
 | `/admin` | Organizers (password) | People, teams, perks, the live auction console, settings, CSV export, reset |
 
-It's dressed for Diwali: a marigold toran across the top, flickering diyas, rangoli,
-शुभ दीपावली lettering, Diwali team names (Diya Squad, Rangoli Rebels, Anaar Army…),
-fireworks on every SOLD and at the final results, and a temple-bell chime. The big screen
-has a light **festive day** theme (default, best on a projector) and a **Diwali night**
-theme (the ☾ button, best on a TV); phones follow their own light/dark setting.
+It's dressed for Christmas: a string of twinkling lights across the top, Christmas trees,
+snowflakes and gently falling snow on the big screen, Christmas team names (Jingle Bells,
+Reindeer Rangers, Gingerbread Gang…), red-green-gold fireworks on every SOLD and at the
+final results, sleigh bells, and the first line of "Jingle Bells" for the winners. The big
+screen has a light **snowy day** theme (default, best on a projector) and a **silent
+night** theme (the ☾ button, best on a TV); phones follow their own light/dark setting.
 
 The design and the reasoning behind it are in [PLAN.md](PLAN.md).
 
@@ -25,17 +26,21 @@ The design and the reasoning behind it are in [PLAN.md](PLAN.md).
 **Before the day** (in `/admin`)
 1. **Perks** tab: add the perks in running order (there are one-click ideas). Tick
    *Mystery perk* to hide a perk's name until it's sold.
-2. **Settings** tab: event name, coins per team (rename the currency too, e.g. "laddoos"),
-   who becomes leader (random, most junior or most senior), timer defaults, and optionally
-   a fixed list of departments for the check-in form.
+2. **Settings** tab: event name, coins per team (rename the currency too, e.g. "candy
+   canes"), the default team size, timer defaults, and the **locations** people pick from
+   when they check in (one per line). With no list, people type their location, and
+   spellings like "pune" and "Pune " still count as one place; a list avoids typos.
 3. Rehearse with a few phones on the office Wi-Fi, then **Settings → Reset everything**.
 
 **On the day**
 1. **Check-in:** open `/board` on the projector laptop, click ⛶ for full screen and 🔇 to
    turn sound on (the buttons sit faintly in the top-right corner). People scan the QR and check in; the counter climbs. Anyone without a
    phone: **People → Add**.
-2. **Teams:** **Teams → Generate teams** (default 10), check the balance table, reshuffle
-   if you like. Then **Live → 2. Teams**: **Reveal all at once** puts every team on the big
+2. **Teams:** on the **Teams** tab, set the team size for each location (the most people
+   per team there: 44 people at size 8 make 6 teams of 7–8) and press **Make teams**.
+   Teams never mix locations, and table numbers start at 1 in each location. Leaders are
+   picked at random (change one with 👑, or 🎲 Re-roll). Someone who checks in afterwards
+   joins one of the smallest teams at their location. Then **Live → 2. Teams**: **Reveal all at once** puts every team on the big
    screen together, with its table number and members, so everyone can find their table and
    settle in. Or press **Reveal next team** once per team for a reveal with some suspense:
    once the last one has had its moment, the big screen shows them all together too. Each
@@ -52,7 +57,7 @@ The design and the reasoning behind it are in [PLAN.md](PLAN.md).
   mirrored to a screen, a 4:3 projector and an ultrawide, with prices up to 10,000.
 - Open `/board` in Chrome on the laptop connected to the screen. If the laptop *extends*
   its display, drag the window onto the big screen first, then click ⛶ (or press F11).
-- Projector on a whiteboard: keep the default light theme. TV: the ☾ "Diwali night"
+- Projector on a whiteboard: keep the default light theme. TV: the ☾ "silent night"
   theme looks best.
 - Keep the laptop on mains power. The board asks the browser to keep the screen awake,
   but turn off the laptop's own sleep timer too.
@@ -172,10 +177,10 @@ npm run dev                     # http://localhost:3000, /board, /admin
 
 | Command | |
 | --- | --- |
-| `npm test` | Unit tests (team balancing) and database tests (bidding rules, concurrent bids, anti-snipe, settling, and the connection settings through a proxy that behaves like Supabase's pooler). The database tests use `TEST_DATABASE_URL`, which they wipe, and are skipped if it isn't set. |
+| `npm test` | Unit tests (making teams, locations) and database tests (bidding rules, concurrent bids, anti-snipe, settling, and the connection settings through a proxy that behaves like Supabase's pooler). The database tests use `TEST_DATABASE_URL`, which they wipe, and are skipped if it isn't set. |
 | `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
-| `npm run simulate -- --url http://localhost:3000 --yes` | The 80-phone simulation, locally |
+| `npm run simulate -- --url http://localhost:3000 --yes` | The 80-phone simulation, locally (`--locations Mumbai,Pune --size 8` by default) |
 
 Code map: `db/schema.sql` (tables + bidding SQL), `src/lib/` (state, admin actions,
-team balancing, sessions), `src/app/api/` (route handlers), `src/components/` (phone,
+making teams, locations, sessions), `src/app/api/` (route handlers), `src/components/` (phone,
 board and admin UIs).
