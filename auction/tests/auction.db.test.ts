@@ -20,14 +20,9 @@ describe.skipIf(!url)("auction (database)", () => {
   let raw: postgres.Sql;
   const tokens = new Map<number, string>(); // participant id → device token
 
-  const levels = ["Analyst", "Analyst", "Analyst", "Associate", "Associate", "VP", "VP", "Director"] as const;
-
-  async function checkIn(i: number) {
-    const { token } = await register(undefined, {
-      name: `Person ${i}`,
-      department: ["M&A", "ECM", "Risk", "Ops"][i % 4],
-      level: i % 37 === 0 ? "MD" : levels[i % levels.length],
-    });
+  // Three in four people are in Mumbai, the rest in Pune.
+  async function checkIn(i: number, location = i % 4 === 0 ? "Pune" : "Mumbai") {
+    const { token } = await register(undefined, { name: `Person ${i}`, location });
     const me = await state.getMeState({ participant: token! });
     tokens.set(me.participant!.id, token!);
     return { token: token!, id: me.participant!.id };
@@ -59,31 +54,38 @@ describe.skipIf(!url)("auction (database)", () => {
     await (await import("@/lib/db")).db().end();
   });
 
-  it("checks in 80 people concurrently and deals them into 10 balanced teams with leaders", async () => {
+  it("checks in 80 people concurrently and makes teams within each location, at its size", async () => {
     await Promise.all(Array.from({ length: 80 }, (_, i) => checkIn(i + 1)));
-    // Until the teams are made, a phone can change its details, position included.
+    // Until the teams are made, a phone can change its details, location included.
     const [[firstId, firstToken]] = tokens;
-    expect(await register(firstToken, { name: "First", department: "ECM", level: "MD" })).toEqual({ token: null });
-    expect((await raw`select name, level from participants where id = ${firstId}`)[0]).toEqual({ name: "First", level: "MD" });
-    await admin({ action: "teams.generate", teamCount: 10 });
+    expect(await register(firstToken, { name: "First", location: " pune " })).toEqual({ token: null });
+    expect((await raw`select name, location from participants where id = ${firstId}`)[0]).toEqual({ name: "First", location: "pune" });
+    await admin({ action: "teams.generate", sizes: { Mumbai: 8, Pune: 6 } });
 
-    const teams = await raw<{ id: number; leader_id: number | null; size: number }[]>`
-      select t.id, t.leader_id, count(p.id)::int as size
-      from teams t join participants p on p.team_id = t.id group by t.id`;
-    expect(teams).toHaveLength(10);
-    expect(teams.every((t) => t.size === 8 && t.leader_id !== null)).toBe(true);
-
-    const spread = await raw<{ level: string; spread: number }[]>`
-      select level, max(n) - min(n) as spread from (
-        select l.level, t.id, count(p.id) as n
-        from teams t cross join (select distinct level from participants) l
-        left join participants p on p.team_id = t.id and p.level = l.level
-        group by l.level, t.id) x group by level`;
-    expect(spread.every((s) => s.spread <= 1)).toBe(true);
+    const people = await raw<{ id: number; location: string; team_id: number | null }[]>`select id, location, team_id from participants`;
+    const teams = await raw<{ id: number; location: string; table_no: number; leader_id: number | null }[]>`
+      select id, location, table_no, leader_id from teams order by location, table_no`;
+    expect(people.every((p) => p.team_id !== null)).toBe(true);
+    for (const [place, size] of [["Mumbai", 8], ["Pune", 6]] as const) {
+      // "pune" and "Pune" are one location, named as most people typed it.
+      const here = people.filter((p) => p.location.toLowerCase() === place.toLowerCase());
+      const own = teams.filter((t) => t.location === place);
+      expect(own).toHaveLength(Math.ceil(here.length / size));
+      expect(own.map((t) => t.table_no)).toEqual(own.map((_, i) => i + 1)); // tables numbered per location
+      const sizes = own.map((t) => here.filter((p) => p.team_id === t.id).length);
+      expect(sizes.reduce((a, b) => a + b, 0)).toBe(here.length); // nobody from elsewhere
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(size);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+      for (const t of own) expect(people.find((p) => p.id === t.leader_id)?.team_id).toBe(t.id);
+    }
+    expect(new Set(teams.map((t) => t.location))).toEqual(new Set(["Mumbai", "Pune"]));
+    // The sizes are remembered for next time.
+    expect((await state.getAdminOverview()).settings.teamSizes).toEqual({ Mumbai: 8, Pune: 6 });
   });
 
   it("hides teams until revealed, then shows a phone its own team", async () => {
     const [someone] = [...tokens.values()];
+    const [{ n: teamCount }] = await raw<{ n: number }[]>`select count(*)::int as n from teams`;
     expect((await state.getMeState({ participant: someone })).team).toBeNull();
     expect((await state.getPublicState()).teams).toHaveLength(0);
 
@@ -91,33 +93,44 @@ describe.skipIf(!url)("auction (database)", () => {
     expect((await state.getPublicState()).teams).toHaveLength(1);
     await admin({ action: "reveal.all" });
     const me = await state.getMeState({ participant: someone });
-    expect(me.team?.members.length).toBe(8);
-    expect((await state.getPublicState()).teams).toHaveLength(10);
+    expect(me.team?.members.some((m) => m.id === me.participant?.id)).toBe(true);
+    expect(me.team?.location).toBe(me.participant?.location.trim().toLowerCase() === "mumbai" ? "Mumbai" : "Pune");
+    const pub = await state.getPublicState();
+    expect(pub.teams).toHaveLength(teamCount);
+    expect(pub.stats.byLocation.map((l) => l.location)).toEqual(["Mumbai", "Pune"]);
   });
 
-  it("places a late arrival without breaking the balance", async () => {
-    const late = await checkIn(81);
-    const [row] = await raw<{ team_id: number | null }[]>`select team_id from participants where id = ${late.id}`;
-    expect(row.team_id).not.toBeNull();
-    const sizes = await raw<{ n: number }[]>`select count(*)::int as n from participants group by team_id`;
+  it("puts a late arrival in a smallest team at their location, or none if it has no teams", async () => {
+    const late = await checkIn(81, "PUNE");
+    const [row] = await raw<{ location: string; team_id: number | null }[]>`
+      select t.location, p.team_id from participants p left join teams t on t.id = p.team_id where p.id = ${late.id}`;
+    expect(row.location).toBe("Pune");
+    const sizes = await raw<{ n: number }[]>`
+      select count(p.id)::int as n from teams t left join participants p on p.team_id = t.id where t.location = 'Pune' group by t.id`;
     expect(Math.max(...sizes.map((s) => s.n)) - Math.min(...sizes.map((s) => s.n))).toBeLessThanOrEqual(1);
+
+    const elsewhere = await checkIn(82, "Delhi");
+    const [other] = await raw<{ team_id: number | null }[]>`select team_id from participants where id = ${elsewhere.id}`;
+    expect(other.team_id).toBeNull(); // an organizer places them
+    await admin({ action: "participant.delete", id: elsewhere.id });
   });
 
-  it("lets a phone on a team change its name but not its position", async () => {
+  it("lets a phone on a team change its name but not its location", async () => {
     const [[id, token]] = tokens;
-    const [before] = await raw<{ level: string; v: number }[]>`
-      select level, (select people_version from app_state) as v from participants where id = ${id}`;
-    expect(await register(token, { name: "Renamed", department: "Ops", level: "Analyst" })).toEqual({ token: null });
-    const [after] = await raw<{ name: string; level: string; v: number }[]>`
-      select name, level, (select people_version from app_state) as v from participants where id = ${id}`;
-    expect(after).toEqual({ name: "Renamed", level: before.level, v: before.v + 1 });
+    const [before] = await raw<{ location: string; v: number }[]>`
+      select location, (select people_version from app_state) as v from participants where id = ${id}`;
+    expect(await register(token, { name: "Renamed", location: "Delhi" })).toEqual({ token: null });
+    const [after] = await raw<{ name: string; location: string; v: number }[]>`
+      select name, location, (select people_version from app_state) as v from participants where id = ${id}`;
+    expect(after).toEqual({ name: "Renamed", location: before.location, v: before.v + 1 });
   });
 
-  it("turns new phones away once check-in is closed, but lets checked-in ones edit", async () => {
+  it("asks for a location, and turns new phones away once check-in is closed (checked-in ones may still edit)", async () => {
+    await expect(register(undefined, { name: "Nowhere", location: "  " })).rejects.toThrow("Please enter your location");
     await admin({ action: "checkin.set", open: false });
-    await expect(register(undefined, { name: "Too late", level: "VP" })).rejects.toMatchObject({ status: 403 });
+    await expect(register(undefined, { name: "Too late", location: "Mumbai" })).rejects.toMatchObject({ status: 403 });
     const [[, token]] = tokens;
-    expect(await register(token, { name: "Renamed again", level: "VP" })).toEqual({ token: null });
+    expect(await register(token, { name: "Renamed again", location: "Mumbai" })).toEqual({ token: null });
     await admin({ action: "checkin.set", open: true });
   });
 
@@ -252,12 +265,13 @@ describe.skipIf(!url)("auction (database)", () => {
   });
 
   it("resets the auction but keeps people and teams", async () => {
+    const [{ n: teamsBefore }] = await raw<{ n: number }[]>`select count(*)::int as n from teams`;
     await admin({ action: "reset", scope: "auction" });
     const [counts] = await raw<{ bids: number; open: number; people: number; teams: number }[]>`
       select (select count(*) from bids)::int as bids,
              (select count(*) from lots where status <> 'queued')::int as open,
              (select count(*) from participants)::int as people,
              (select count(*) from teams)::int as teams`;
-    expect(counts).toEqual({ bids: 0, open: 0, people: 81, teams: 10 });
+    expect(counts).toEqual({ bids: 0, open: 0, people: 81, teams: teamsBefore });
   });
 });

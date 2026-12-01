@@ -1,5 +1,4 @@
 // JSON shapes returned by the API, shared by server and client code.
-import type { Level } from "./levels";
 import type { Settings } from "./settings";
 
 export const PHASES = ["checkin", "teams", "auction", "results"] as const;
@@ -13,7 +12,6 @@ export type LotStatus = "queued" | "live" | "paused" | "sold" | "unsold";
 export interface MemberView {
   id: number;
   name: string;
-  level: Level;
 }
 
 export interface PerkView {
@@ -27,7 +25,8 @@ export interface TeamView {
   id: number;
   name: string;
   color: string;
-  tableNo: number;
+  location: string;
+  tableNo: number; // numbered within the location
   revealOrder: number;
   coins: number;
   coinsLeft: number;
@@ -84,8 +83,8 @@ export interface PublicState {
   antiSnipeSeconds: number;
   stats: {
     registered: number;
-    byLevel: Record<Level, number>;
-    recent: { id: number; name: string; level: Level }[];
+    byLocation: { location: string; count: number }[];
+    recent: { id: number; name: string; location: string }[];
   };
   teams: TeamView[]; // only teams that have been revealed
   lot: LotView | null; // the live/paused lot, else the most recently closed one
@@ -97,21 +96,20 @@ export interface MeState {
   serverTime: number;
   eventName: string;
   currency: string;
-  participant: { id: number; name: string; department: string; level: Level } | null;
+  participant: { id: number; name: string; location: string } | null;
   team: TeamView | null; // null until the participant's team is revealed
   isLeader: boolean;
   bidTeam: TeamView | null; // team this device bids for (as leader or via paddle QR)
   checkinOpen: boolean;
-  canChangeLevel: boolean;
-  departments: string[];
+  canChangeLocation: boolean; // not once they're on a team, as teams are made per location
+  locations: string[]; // the organizers' list for the check-in form; empty = free text
   peopleVersion: number;
 }
 
 export interface AdminParticipant {
   id: number;
   name: string;
-  department: string;
-  level: Level;
+  location: string;
   teamId: number | null;
   hasDevice: boolean;
   createdAt: number;
@@ -121,6 +119,7 @@ export interface AdminTeam {
   id: number;
   name: string;
   color: string;
+  location: string;
   tableNo: number;
   revealOrder: number;
   coins: number;

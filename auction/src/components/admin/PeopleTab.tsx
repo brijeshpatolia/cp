@@ -1,29 +1,26 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { LEVELS, LEVELS_SENIOR_FIRST, type Level } from "@/lib/levels";
+import { groupByLocation, locationKey } from "@/lib/locations";
 import { Button, Card, inputClass, TeamDot } from "../ui";
 import type { TabProps } from "./AdminApp";
 
 export function PeopleTab({ o, act }: TabProps) {
+  const listed = o.settings.locations;
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [level, setLevel] = useState<Level>("Analyst");
+  const [location, setLocation] = useState(listed.length === 1 ? listed[0] : "");
 
   const q = query.trim().toLowerCase();
   const people = o.participants.filter(
-    (p) => !q || p.name.toLowerCase().includes(q) || p.department.toLowerCase().includes(q),
+    (p) => !q || p.name.toLowerCase().includes(q) || p.location.toLowerCase().includes(q),
   );
   const unassigned = o.participants.filter((p) => !p.teamId).length;
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    const res = await act({ action: "participant.add", name, department, level });
-    if (res) {
-      setName("");
-      setDepartment("");
-    }
+    const res = await act({ action: "participant.add", name, location });
+    if (res) setName("");
   }
 
   return (
@@ -31,9 +28,9 @@ export function PeopleTab({ o, act }: TabProps) {
       <Card>
         <div className="flex flex-wrap gap-2 text-sm">
           <span className="rounded-full bg-ink px-3 py-1 font-bold text-bg">{o.participants.length} people</span>
-          {LEVELS_SENIOR_FIRST.map((l) => (
-            <span key={l} className="rounded-full bg-surface-2 px-3 py-1 font-semibold">
-              {l} {o.participants.filter((p) => p.level === l).length}
+          {groupByLocation(o.participants, listed).map((g) => (
+            <span key={g.location} className="rounded-full bg-surface-2 px-3 py-1 font-semibold">
+              📍 {g.location || "No location"} {g.people.length}
             </span>
           ))}
           {o.teams.length > 0 && unassigned > 0 && (
@@ -44,27 +41,23 @@ export function PeopleTab({ o, act }: TabProps) {
 
       <Card>
         <p className="mb-2 font-bold">Add someone (no phone, or on their behalf)</p>
-        <form onSubmit={add} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
+        <form onSubmit={add} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input className={inputClass} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} />
-          <input className={inputClass} placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} maxLength={40} />
-          <select className={inputClass} value={level} onChange={(e) => setLevel(e.target.value as Level)}>
-            {LEVELS.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
+          <LocationInput listed={listed} value={location} onChange={setLocation} className={inputClass} />
           <Button type="submit">Add</Button>
         </form>
-        {o.teams.length > 0 && <p className="mt-1 text-xs text-muted">Teams exist, so they&apos;ll be placed in the best-balanced team.</p>}
+        {o.teams.length > 0 && (
+          <p className="mt-1 text-xs text-muted">Teams exist, so they&apos;ll join one of the smallest teams at their location.</p>
+        )}
       </Card>
 
       <Card className="overflow-x-auto">
-        <input className={`${inputClass} mb-3`} placeholder="Search name or department" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <table className="w-full min-w-[640px] text-sm">
+        <input className={`${inputClass} mb-3`} placeholder="Search name or location" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-muted">
             <tr>
               <th className="py-1 font-medium">Name</th>
-              <th className="py-1 font-medium">Department</th>
-              <th className="py-1 font-medium">Position</th>
+              <th className="py-1 font-medium">Location</th>
               <th className="py-1 font-medium">Team</th>
               <th className="py-1" />
             </tr>
@@ -82,22 +75,20 @@ export function PeopleTab({ o, act }: TabProps) {
                     </span>
                   </td>
                   <td className="py-1.5 pr-2">
-                    <EditableText
-                      value={p.department}
-                      allowEmpty
-                      onSave={(v) => act({ action: "participant.update", id: p.id, department: v })}
-                    />
-                  </td>
-                  <td className="py-1.5 pr-2">
-                    <select
-                      className="rounded-lg border border-line bg-bg px-2 py-1"
-                      value={p.level}
-                      onChange={(e) => act({ action: "participant.update", id: p.id, level: e.target.value as Level })}
-                    >
-                      {LEVELS.map((l) => (
-                        <option key={l}>{l}</option>
-                      ))}
-                    </select>
+                    {listed.length > 0 ? (
+                      <LocationInput
+                        listed={listed}
+                        value={p.location}
+                        onChange={(v) => act({ action: "participant.update", id: p.id, location: v })}
+                        className="rounded-lg border border-line bg-bg px-2 py-1"
+                      />
+                    ) : (
+                      <EditableText
+                        value={p.location}
+                        allowEmpty
+                        onSave={(v) => act({ action: "participant.update", id: p.id, location: v })}
+                      />
+                    )}
                   </td>
                   <td className="py-1.5 pr-2">
                     <span className="flex items-center gap-1.5">
@@ -113,6 +104,7 @@ export function PeopleTab({ o, act }: TabProps) {
                         {o.teams.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
+                            {t.location && ` (${t.location})`}
                           </option>
                         ))}
                       </select>
@@ -135,6 +127,33 @@ export function PeopleTab({ o, act }: TabProps) {
         {people.length === 0 && <p className="py-6 text-center text-muted">Nobody yet. Show the check-in QR on the big screen.</p>}
       </Card>
     </div>
+  );
+}
+
+// The organizers' locations as a list to pick from (plus the current value if it isn't
+// one of them), or free text when there's no list.
+function LocationInput({
+  listed,
+  value,
+  onChange,
+  className,
+}: {
+  listed: string[];
+  value: string;
+  onChange: (value: string) => void;
+  className: string;
+}) {
+  if (listed.length === 0) {
+    return <input className={className} placeholder="Location" value={value} onChange={(e) => onChange(e.target.value)} maxLength={40} />;
+  }
+  const current = listed.find((l) => locationKey(l) === locationKey(value)) ?? value;
+  return (
+    <select className={className} value={current} onChange={(e) => onChange(e.target.value)} aria-label="Location">
+      {!current && <option value="">Location…</option>}
+      {[...listed, ...(current && !listed.includes(current) ? [current] : [])].map((l) => (
+        <option key={l}>{l}</option>
+      ))}
+    </select>
   );
 }
 

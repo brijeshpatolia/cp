@@ -4,13 +4,14 @@ import confetti from "canvas-confetti";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { api, buzz, fmt, formatClock, usePoll, useTicker, useWakeLock } from "@/lib/client";
 import { readableOn } from "@/lib/color";
-import { LEVELS, type Level } from "@/lib/levels";
+import { locationKey } from "@/lib/locations";
 import { rankTeams } from "@/lib/ranking";
 import type { LotView, MeState, PublicState, TeamView } from "@/lib/types";
-import { Diya, Rangoli, Toran } from "../festive";
-import { Button, Card, ErrorText, inputClass, Label, LevelBadge, TeamDot } from "../ui";
+import { CHRISTMAS_COLORS, Lights, Snowflake, Tree } from "../festive";
+import { Button, Card, ErrorText, inputClass, Label, TeamDot } from "../ui";
 
 const noSubscribe = () => () => {};
+
 
 export function PhoneApp() {
   const [me, setMe] = useState<MeState | null>(null);
@@ -135,7 +136,7 @@ function useWinCelebration(lot: LotView | null, myTeamId: number | undefined) {
       particleCount: 120,
       spread: 90,
       origin: { y: 0.6 },
-      colors: ["#fbbf24", "#f59e0b", "#db2777", "#ea580c"],
+      colors: CHRISTMAS_COLORS,
       shapes: ["star", "circle"],
       disableForReducedMotion: true,
     });
@@ -146,12 +147,12 @@ function useWinCelebration(lot: LotView | null, myTeamId: number | undefined) {
 function Shell({ eventName, offline, children }: { eventName?: string; offline?: boolean; children: ReactNode }) {
   return (
     <>
-      <Toran className="h-7" />
+      <Lights className="h-7" />
       <main className="mx-auto flex max-w-md flex-col gap-4 px-4 pt-2 pb-16">
         <header className="flex items-center justify-between">
           <h1 className="flex items-center gap-1.5 font-festive text-xl">
-            <Diya className="h-8 w-8" />
-            {eventName ?? "Diwali Perks Auction"}
+            <Tree className="h-8 w-8" />
+            {eventName ?? "Christmas Perks Auction"}
           </h1>
           {offline && <span className="text-sm font-medium text-bad">Reconnecting…</span>}
         </header>
@@ -163,12 +164,15 @@ function Shell({ eventName, offline, children }: { eventName?: string; offline?:
 
 function CheckinForm({ me, onDone, onCancel }: { me: MeState; onDone: (me: MeState) => void; onCancel?: () => void }) {
   const p = me.participant;
+  const listed = me.locations;
   const [name, setName] = useState(p?.name ?? "");
-  const [department, setDepartment] = useState(p?.department ?? "");
-  const [level, setLevel] = useState<Level | null>(p?.level ?? null);
+  // The organizers' spelling of a listed location; with only one, there's nothing to choose.
+  const [location, setLocation] = useState(() =>
+    p ? (listed.find((l) => locationKey(l) === locationKey(p.location)) ?? p.location) : listed.length === 1 ? listed[0] : "",
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const listed = me.departments.length > 0;
+  const locked = Boolean(p) && !me.canChangeLocation;
 
   if (!p && !me.checkinOpen) {
     return (
@@ -181,11 +185,10 @@ function CheckinForm({ me, onDone, onCancel }: { me: MeState; onDone: (me: MeSta
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!level) return setError("Please pick your position");
     setBusy(true);
     setError(null);
     try {
-      onDone(await api<MeState>("/api/register", { name, department, level }));
+      onDone(await api<MeState>("/api/register", { name, location }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -200,7 +203,7 @@ function CheckinForm({ me, onDone, onCancel }: { me: MeState; onDone: (me: MeSta
           <p className="font-festive text-3xl leading-tight">Edit your details</p>
         ) : (
           <>
-            <p className="font-festive text-4xl leading-tight text-accent">Happy Diwali!</p>
+            <p className="font-festive text-4xl leading-tight text-accent">Merry Christmas!</p>
             <p className="mt-1 text-lg font-semibold">Check in to join the auction.</p>
             <p className="text-muted">Takes ten seconds. Then watch the big screen.</p>
           </>
@@ -219,50 +222,40 @@ function CheckinForm({ me, onDone, onCancel }: { me: MeState; onDone: (me: MeSta
         />
       </div>
       <div>
-        <Label htmlFor="department">Team / department</Label>
-        {listed ? (
-          <select id="department" className={inputClass} value={department} onChange={(e) => setDepartment(e.target.value)} required>
+        <Label htmlFor="location">Your location</Label>
+        {listed.length > 0 ? (
+          <select
+            id="location"
+            className={`${inputClass} disabled:opacity-60`}
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            disabled={locked}
+            required
+          >
             <option value="" disabled>
               Choose…
             </option>
-            {[...me.departments, ...(department && !me.departments.includes(department) ? [department] : [])].map((d) => (
-              <option key={d}>{d}</option>
+            {[...listed, ...(location && !listed.includes(location) ? [location] : [])].map((l) => (
+              <option key={l}>{l}</option>
             ))}
           </select>
         ) : (
           <input
-            id="department"
-            className={inputClass}
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-            placeholder="e.g. M&A, Risk, Operations"
+            id="location"
+            className={`${inputClass} disabled:opacity-60`}
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="e.g. Mumbai office"
             maxLength={40}
+            disabled={locked}
+            required
           />
         )}
+        {locked && <p className="mt-1 text-xs text-muted">You&apos;re already on a team, so your location is locked.</p>}
       </div>
-      <fieldset>
-        <legend className="mb-1 block text-sm font-medium text-muted">Position</legend>
-        <div className="grid grid-cols-3 gap-2">
-          {LEVELS.map((l) => (
-            <button
-              key={l}
-              type="button"
-              disabled={Boolean(p) && !me.canChangeLevel}
-              onClick={() => setLevel(l)}
-              aria-pressed={level === l}
-              className={`rounded-xl border px-2 py-3 text-sm font-semibold transition disabled:opacity-50 ${
-                level === l ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface"
-              }`}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
-        {p && !me.canChangeLevel && <p className="mt-1 text-xs text-muted">You&apos;re already on a team, so your position is locked.</p>}
-      </fieldset>
       <ErrorText>{error}</ErrorText>
       <Button type="submit" size="lg" disabled={busy}>
-        {busy ? "Saving…" : p ? "Save" : "Check in ✨"}
+        {busy ? "Saving…" : p ? "Save" : "Check in 🎄"}
       </Button>
       {onCancel && (
         <Button variant="ghost" onClick={onCancel}>
@@ -278,11 +271,10 @@ function WaitingCard({ me, onEdit }: { me: MeState; onEdit: () => void }) {
   return (
     <Card className="animate-slide-up">
       <p className="font-festive text-3xl">You&apos;re in! ✨</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <p className="mt-3">
         <span className="font-semibold">{p.name}</span>
-        {p.department && <span className="text-muted">· {p.department}</span>}
-        <LevelBadge level={p.level} />
-      </div>
+        {p.location && <span className="text-muted"> · 📍 {p.location}</span>}
+      </p>
       <p className="mt-3 text-muted">
         Teams will be revealed on the big screen. Keep this page open: your team will show up here.
       </p>
@@ -303,10 +295,13 @@ function TeamCard({ team, me, defaultOpen }: { team: TeamView; me: MeState; defa
   return (
     <div className="animate-pop-in overflow-hidden rounded-2xl border border-line bg-surface">
       <div className="relative overflow-hidden p-5" style={{ background: team.color, color: ink }}>
-        <Rangoli opacity="0.3" className="animate-spin-slow pointer-events-none absolute -top-10 -right-10 h-40 w-40" />
+        <Snowflake color={ink} opacity="0.22" className="animate-spin-slow pointer-events-none absolute -top-10 -right-10 h-40 w-40" />
         <p className="relative text-xs font-bold uppercase tracking-[0.2em] opacity-90">Your team</p>
         <p className="relative font-festive text-4xl leading-tight">{team.name}</p>
-        <p className="relative mt-1 text-lg font-semibold">Sit at table {team.tableNo}</p>
+        <p className="relative mt-1 text-lg font-semibold">
+          Sit at table {team.tableNo}
+          {team.location && <span className="font-medium opacity-90"> · 📍 {team.location}</span>}
+        </p>
       </div>
       <div className="p-4">
         {me.isLeader ? (
@@ -324,13 +319,10 @@ function TeamCard({ team, me, defaultOpen }: { team: TeamView; me: MeState; defa
         {open && (
           <ul className="mt-1 divide-y divide-line">
             {team.members.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="truncate">
-                  {m.name}
-                  {m.id === me.participant?.id && <span className="text-muted"> (you)</span>}
-                  {team.leader?.id === m.id && " 👑"}
-                </span>
-                <LevelBadge level={m.level} />
+              <li key={m.id} className="truncate py-2">
+                {m.name}
+                {m.id === me.participant?.id && <span className="text-muted"> (you)</span>}
+                {team.leader?.id === m.id && " 👑"}
               </li>
             ))}
           </ul>

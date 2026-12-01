@@ -7,14 +7,14 @@
 // other phones poll like real ones, then checks the results and resets again
 // (pass --keep to leave the data for a look in /admin and /board).
 import { parseArgs } from "node:util";
-import { LEVELS } from "../src/lib/levels";
 import type { AdminOverview, MeState, PublicState } from "../src/lib/types";
 
 const { values: args } = parseArgs({
   options: {
     url: { type: "string", default: "http://localhost:3000" },
     people: { type: "string", default: "80" },
-    teams: { type: "string", default: "10" },
+    locations: { type: "string", default: "Mumbai,Pune" }, // people are spread across these
+    size: { type: "string", default: "8" }, // most people per team
     seconds: { type: "string", default: "25" },
     yes: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
@@ -23,7 +23,8 @@ const { values: args } = parseArgs({
 
 const BASE = args.url!.replace(/\/$/, "");
 const PEOPLE = Number(args.people);
-const TEAMS = Number(args.teams);
+const LOCATIONS = args.locations!.split(",").map((l) => l.trim()).filter(Boolean);
+const SIZE = Number(args.size);
 const SECONDS = Number(args.seconds);
 const PASSWORD = process.env.ADMIN_PASSWORD;
 
@@ -86,24 +87,19 @@ async function main() {
   await adminAction({ action: "checkin.set", open: true });
 
   console.log(`Checking in ${PEOPLE} phones at once…`);
-  const weights = [35, 30, 20, 10, 5];
   const phones = await Promise.all(
     Array.from({ length: PEOPLE }, async (_, i) => {
       const phone = new Phone();
-      let r = Math.random() * 100;
-      let level = 0;
-      while (r >= weights[level]) r -= weights[level++];
       const res = await phone.call<MeState>("register", "/api/register", {
         name: `Sim ${String(i + 1).padStart(2, "0")}`,
-        department: pick(["M&A", "ECM", "DCM", "Coverage", "Risk", "Operations"]),
-        level: LEVELS[level],
+        location: pick(LOCATIONS),
       });
       if (res.status !== 200) throw new Error(`Check-in failed: ${JSON.stringify(res.data)}`);
       return { phone, id: res.data.participant!.id };
     }),
   );
 
-  await adminAction({ action: "teams.generate", teamCount: TEAMS });
+  await adminAction({ action: "teams.generate", sizes: Object.fromEntries(LOCATIONS.map((l) => [l, SIZE])) });
   await adminAction({ action: "reveal.all" });
   const { id: lotId } = (await adminAction({
     action: "lot.create",

@@ -27,6 +27,8 @@ create table if not exists teams (
   coins        int not null check (coins >= 0),
   leader_id    int
 );
+-- Teams are made within each location; table numbers restart at 1 in each one.
+alter table teams add column if not exists location text not null default '';
 
 create table if not exists participants (
   id          int generated always as identity primary key,
@@ -38,6 +40,10 @@ create table if not exists participants (
   created_at  timestamptz not null default now()
 );
 create index if not exists participants_team_idx on participants (team_id);
+-- Check-in asks only for a name and a location. Department and position were asked by
+-- an earlier version; their columns stay (unused) so nothing has to be dropped.
+alter table participants add column if not exists location text not null default '';
+alter table participants alter column level drop not null;
 
 do $$
 begin
@@ -166,11 +172,12 @@ end $$;
 -- Every check-in from a phone goes through here, as one statement rather than a
 -- transaction: everyone checks in at once, and Supabase's pooler mishandles many
 -- simultaneous transactions. A known device token updates that participant's details
--- (the position stays fixed once they are on a team). Otherwise a participant is
--- added, unless check-in is closed or teams already exist: the app places a late
--- arrival in a team itself, in a transaction (they are few, so that's fine).
+-- (the location stays fixed once they are on a team, as teams are made per location).
+-- Otherwise a participant is added, unless check-in is closed or teams already exist:
+-- the app places a late arrival in a team itself, in a transaction (they are few).
+-- (The earlier five-argument check_in, with department and position, is left in place.)
 create or replace function check_in(
-  p_existing_hash text, p_new_hash text, p_name text, p_department text, p_level text
+  p_existing_hash text, p_new_hash text, p_name text, p_location text
 ) returns jsonb
 language plpgsql as $$
 declare
@@ -183,8 +190,8 @@ begin
   if p_existing_hash is not null then
     select * into me from participants where token_hash = p_existing_hash for update;
     if found then
-      update participants set name = p_name, department = p_department,
-        level = case when me.team_id is null then p_level else me.level end
+      update participants set name = p_name,
+        location = case when me.team_id is null then p_location else me.location end
       where id = me.id;
       update app_state set people_version = people_version + 1 where id = 1;
       return jsonb_build_object('ok', true, 'added', false);
@@ -198,8 +205,8 @@ begin
     return jsonb_build_object('ok', false, 'error', 'late');
   end if;
 
-  insert into participants (name, department, level, token_hash)
-  values (p_name, p_department, p_level, p_new_hash);
+  insert into participants (name, location, token_hash)
+  values (p_name, p_location, p_new_hash);
   return jsonb_build_object('ok', true, 'added', true);
 end;
 $$;

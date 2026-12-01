@@ -34,19 +34,34 @@ export const sounds = {
   gavel: () => {
     tone(110, 0, 0.25, 0.9, "triangle");
     tone(90, 0.28, 0.35, 0.9, "triangle");
-    bell(0.45);
+    sleighBells(0.45);
   },
-  bell: () => bell(0),
+  // The first line of "Jingle Bells" (public domain, 1857) over sleigh bells.
+  carol: () => {
+    const E = 659.25, G = 783.99, C = 523.25, D = 587.33;
+    const beat = 0.22;
+    let t = 0;
+    for (const [note, beats] of [[E, 1], [E, 1], [E, 2], [E, 1], [E, 1], [E, 2], [E, 1], [G, 1], [C, 1.5], [D, 0.5], [E, 4]] as const) {
+      chime(note, t, beats * beat);
+      t += beats * beat;
+    }
+    sleighBells(0);
+    sleighBells(t - 4 * beat);
+  },
 };
 
-// A temple-bell (ghanti) chime: a few inharmonic partials with a long ring.
-function bell(start: number) {
-  for (const [freq, gain] of [
-    [659, 0.22],
-    [1319, 0.12],
-    [1760, 0.08],
-    [2489, 0.05],
-  ] as const) {
-    tone(freq, start, 2.2, gain, "sine");
+// A bell-like note: a few partials with a quick decay.
+function chime(freq: number, start: number, duration: number) {
+  tone(freq, start, Math.max(duration, 0.35), 0.28, "sine");
+  tone(freq * 2, start, Math.max(duration, 0.3) * 0.8, 0.08, "sine");
+  tone(freq * 3.01, start, 0.2, 0.04, "sine");
+}
+
+// A shake of sleigh bells: many tiny, high, short jingles.
+function sleighBells(start: number) {
+  for (let i = 0; i < 9; i++) {
+    const at = start + i * 0.055 + (i % 3) * 0.012;
+    tone(2637 + (i % 4) * 180, at, 0.16, 0.06, "triangle");
+    tone(3951 + (i % 3) * 150, at + 0.01, 0.12, 0.035, "sine");
   }
 }

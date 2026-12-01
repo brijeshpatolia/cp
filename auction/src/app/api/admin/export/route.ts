@@ -21,10 +21,10 @@ export const GET = handle(async (req: NextRequest) => {
   let body: string;
   if (type === "people") {
     body = csv([
-      ["Name", "Department", "Position", "Team", "Table", "Leader"],
+      ["Name", "Location", "Team", "Table", "Leader"],
       ...o.participants.map((p) => {
         const team = o.teams.find((t) => t.id === p.teamId);
-        return [p.name, p.department, p.level, team?.name ?? "", team?.tableNo ?? "", team?.leaderId === p.id ? "yes" : ""];
+        return [p.name, p.location, team?.name ?? "", team?.tableNo ?? "", team?.leaderId === p.id ? "yes" : ""];
       }),
     ]);
   } else {
@@ -32,9 +32,11 @@ export const GET = handle(async (req: NextRequest) => {
       ["Perk", "Status", "Winner", `Price (${o.settings.currency})`],
       ...o.lots.map((l) => [l.title, l.status, teamName(l.winnerTeamId), l.price ?? ""]),
       [],
-      ["Team", "Budget", "Spent", "Left", "Perks won"],
+      ["Team", "Location", "Table", "Budget", "Spent", "Left", "Perks won"],
       ...o.teams.map((t) => [
         t.name,
+        t.location,
+        t.tableNo,
         t.coins,
         t.coins - t.coinsLeft,
         t.coinsLeft,

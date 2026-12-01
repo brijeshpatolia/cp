@@ -1,12 +1,13 @@
 # Office Auction: Plan
 
-A phone-first web app for an office event of up to 80 people. Everyone checks in by
-scanning a QR code, the app deals them into balanced teams, each team gets the
-same number of coins, and teams bid live for perks ("Unlimited work from home",
+A phone-first web app for an office event of up to 80 people, across one or more
+locations. Everyone checks in by scanning a QR code, the app shuffles each location's
+people into teams of the size set for that location, each team gets the same number of coins, and teams bid live for perks ("Unlimited work from home",
 …) from their leader's phone while the big screen shows the action.
 
-**Status:** built, with a Diwali theme (marigold toran, diyas, rangoli, fireworks,
-Diwali team names). See [README.md](README.md) for running the event and deploying.
+**Status:** built, with a Christmas theme (string lights, trees, snowflakes, falling snow,
+fireworks, Christmas team names). An earlier edition was dressed for Diwali and asked for
+department and position at check-in. See [README.md](README.md) for running the event and deploying.
 Decisions so far and the remaining open questions are at the end.
 
 ---
@@ -15,25 +16,26 @@ Decisions so far and the remaining open questions are at the end.
 
 | Phase | Big screen (`/board`) | Everyone's phone | Organizers (`/admin`) |
 |---|---|---|---|
-| 0. Setup (before the day) | | | Add perks, set coins per team, number of teams, list of departments |
-| 1. Check-in | Large QR code, live count ("73 checked in"), names appearing as they join | Scan QR → name, department, position → "You're in! Teams soon" | Watch the list, fix typos, add people who have no phone |
-| 2. Teams | Reveal one team at a time: name, colour, table, members, 👑 leader | "You're on **The Bulls**: Table 4, leader Priya" | Generate → check balance → reshuffle/edit → lock → Announce |
+| 0. Setup (before the day) | | | Add perks, set coins per team, default team size, list of locations |
+| 1. Check-in | Large QR code, live count ("73 checked in") and count per location, names appearing as they join | Scan QR → name, location → "You're in! Teams soon" | Watch the list, fix typos, add people who have no phone |
+| 2. Teams | All teams at once (or one at a time): name, colour, location, table, members, 👑 leader | "You're on **Jingle Bells**: Table 4 · Mumbai, leader Priya" | Set each location's team size → make teams → reshuffle/edit → reveal |
 | 3. Auction | Current perk, top bid and team, countdown, recent bids, every team's coins left | Leader: bidding paddle. Everyone else: what's on the block and the team's coins | Start lot, pause, +15 s, undo bid, close, next |
 | 4. Results | Who won what, coins left, overall winner | Team's winnings | Export CSV, reset |
 
 ## 2. Screens
 
 ### Check-in (`/join`, opened from the QR code)
-- Fields: **name**, **department** (dropdown the organizers set, plus "Other"),
-  **position** (Analyst, Associate, VP, Director, MD).
+- Fields: **name** and **location** (a dropdown of the organizers' locations, or free
+  text when they set none; "pune" and "Pune " count as one place).
 - The phone remembers the person through a secure cookie, so a refresh or a
-  second scan doesn't create a duplicate. People can fix their details until
-  the teams are locked.
-- People who arrive after teams are made go into the team that keeps the
-  balance best, and their phone shows that team straight away.
+  second scan doesn't create a duplicate. People can fix their name any time,
+  and their location until they're on a team.
+- People who arrive after teams are made join one of the smallest teams at their
+  location, and their phone shows that team straight away. If their location has no
+  teams, an organizer places them.
 
 ### Phone after the teams are announced
-- Team card: team name and colour, table number, members with positions, leader marked.
+- Team card: team name and colour, table number and location, members, leader marked.
 - During the auction: the perk on the block, the top bid and who holds it, the
   team's coins left, and the perks won so far ("Watch the big screen!").
 
@@ -48,7 +50,7 @@ Decisions so far and the remaining open questions are at the end.
 
 ### Big screen (`/board`)
 Full screen, 16:9, readable from the back of the room. The admin picks which scene is showing:
-1. **Check-in:** QR code, URL, live counter, recent names, count per position.
+1. **Check-in:** QR code, URL, live counter, recent names, count per location.
 2. **Team reveal:** one team at a time (admin taps Next) with a short animation, then a grid of all teams.
 3. **Live lot:** perk title, emoji and description; the top bid in large type in the
    leading team's colour; countdown ring with "Going once… going twice…" in the
@@ -58,9 +60,9 @@ Full screen, 16:9, readable from the back of the room. The admin picks which sce
 5. **Message:** any text the admin types ("Break, back in 10").
 
 ### Admin (`/admin`, password)
-- **Dashboard:** phase controls, counts by position and department, board scene picker.
+- **Dashboard:** phase controls, counts by location, board scene picker.
 - **People:** search, edit, delete, add manually, move to another team, make leader.
-- **Teams:** generate (choose the number of teams), balance table (positions × teams),
+- **Teams:** make teams (a team size per location, with a preview of the teams it makes),
   reshuffle, rename, change colour or table, adjust coins (bonus or penalty for
   fun challenges), lock, announce.
 - **Perks (lots):** add, edit, reorder: title, emoji/image, description, starting bid, step, timer.
@@ -68,38 +70,27 @@ Full screen, 16:9, readable from the back of the room. The admin picks which sce
   re-run an unsold lot, live bid log.
 - **Export:** CSV of people, teams and results. **Reset** for rehearsals and after the event.
 
-## 3. Balanced teams
+## 3. Teams per location
 
-Goal: every team gets a fair spread of seniority, teams are the same size (±1),
-and departments are mixed.
+Goal: people sit with others in the same place, at tables of the size the organizers
+choose for that place, and nobody can predict who ends up together.
 
-1. Organizers pick the number of teams (up to 10 by default; 80 people → 10 teams of 8).
-2. Go through people from most senior to most junior (MD → Director → VP →
-   Associate → Analyst), in random order within each position.
-3. Put each person in the team that has, in this order of priority:
-   1. the fewest people of that position,
-   2. the fewest people overall,
-   3. the fewest people from the same department,
+1. People are grouped by location, ignoring case and extra spaces. Each group is named as
+   the organizers spell it in their list, or else as most of its people typed it.
+2. For each location, the organizers set a team size: the most people per team there
+   (default from Settings, then whatever was used last time). 44 people at size 8 make
+   6 teams of 7–8; 24 at size 6 make 4 teams of 6. The Teams tab previews this.
+3. Everyone in a location is shuffled and dealt round the teams, so sizes there differ by
+   at most one and never exceed the size asked for.
 
-   with ties broken at random.
+Teams never mix locations, and table numbers restart at 1 in each location. The admin can
+reshuffle, or move people by hand.
 
-What this guarantees:
-- For each position, team counts differ by at most 1.
-- Team sizes differ by at most 1.
-- Departments are spread out.
-- Teams that don't get one of the few MDs get Directors first, because they are
-  smaller at that point. Senior weight evens out on its own.
+**Leader:** a random member of each team. It can be re-rolled per team or set by hand.
 
-Before announcing, the admin sees a positions × teams table and can reshuffle or move people by hand.
-
-**Leader:** picked automatically for each team using a rule the organizers
-choose (random, most junior or most senior; default random). It can be re-rolled per
-team or set by hand. With up to 10 teams there are up to 10 leaders.
-
-**Team names:** assigned from a Diwali list (Diya Squad, Rangoli Rebels, Laddoo
-Legends, Anaar Army, Kandil Crew, Chakri Champs, Phuljhadi Force, Toran Titans, Rocket
-Riders, Kaju Katli Kings, …), each with a colour and table number. All of them are
-editable.
+**Team names:** assigned from a Christmas list (Jingle Bells, Snowflakes, Reindeer Rangers,
+Elf Squad, Candy Canes, Gingerbread Gang, …, 24 in all, then numbered), each with a
+colour. All of them are editable.
 
 ## 4. Auction rules (defaults; all adjustable)
 
@@ -209,10 +200,11 @@ the big screen alone. That's only a handful of listeners, far inside the free ca
 ## 6. Data model (Postgres)
 
 ```
-event         phase, board_scene, version, settings (team count, coins, timers, step,
-              leader rule, currency name, departments)
-participants  id, name, department, level, device_token_hash, team_id, created_at
-teams         id, name, colour, table_no, coins, leader_id
+event         phase, board_scene, version, settings (team size, team size per location,
+              coins, timers, step, currency name, locations)
+participants  id, name, location, device_token_hash, team_id, created_at
+              (department and level: from the earlier edition, unused)
+teams         id, name, colour, location, table_no, coins, leader_id
 paddles       token_hash, team_id, created_at        -- devices allowed to bid for a team
 lots          id, sort_order, title, emoji, description, start_price, step, duration_s,
               status (queued | live | paused | sold | unsold), ends_at, paused_ms_left,
@@ -226,7 +218,7 @@ Coins left = team coins − total price of lots won.
 
 1. **Skeleton and check-in:** Next.js app in `auction/`, Supabase schema, Vercel
    deploy, QR check-in, admin login, people list.
-2. **Teams:** balancing algorithm (unit-tested); preview, reshuffle, edit and lock;
+2. **Teams:** making teams per location (unit-tested); preview, reshuffle, edit and lock;
    announce, with the reveal on the big screen and a "your team" phone screen;
    leader selection; paddle QR.
 3. **Auction:** lot editor, `place_bid` and the lot lifecycle, leader paddle,
@@ -263,15 +255,14 @@ Coins left = team coins − total price of lots won.
 ## 10. Decisions
 
 Decided:
-- Up to 80 people and at most 10 teams, so up to 10 leaders (default 10 teams of 8).
-- Defaults, all changeable in **Settings**: leader picked at random; 1,000 coins per
-  team; "team" on the check-in form means the person's department, and the new teams
-  mix departments; overall winner = most perks, then most coins left.
+- Up to about 80 people, in one or more locations. Check-in asks only for a name and a
+  location; teams are made per location, at a team size set for each (default 8).
+- Leaders are picked at random. Defaults, all changeable in **Settings**: 1,000 coins per
+  team; overall winner = most perks, then most coins left.
 
 Still open (each one is a setting, so the app doesn't wait on them):
 1. How is the overall winner decided: most perks won, best value, or a judges'
    "most fun" vote? Do you want fun twists (mystery perks are built in; bonus coins
    can be given by editing a team's coins)?
-2. Leader rule: random, most junior or most senior?
-3. Coins per team, currency name, list of perks, default timer and step.
-4. Event date, which sets the rehearsal timeline.
+2. Coins per team, currency name, list of perks, default timer and step.
+3. Event date, which sets the rehearsal timeline.
