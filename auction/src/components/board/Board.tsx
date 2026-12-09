@@ -42,7 +42,7 @@ export function Board() {
         <header className="flex items-center justify-between gap-4 text-[2.2vh] font-semibold text-muted">
           <span className="flex items-center gap-[0.6vw] font-festive text-[2.8vh] text-ink">
             <Tree className="h-[3.6vh] w-[3.6vh]" />
-            {s?.eventName ?? "Christmas Perks Auction"}
+            {s?.eventName ?? "VP Village Social"}
           </span>
           <span className="flex items-center gap-3">
             <span className={poll.offline ? "font-bold text-bad" : ""}>
@@ -228,42 +228,74 @@ function CheckinScene({ s, joinUrl }: { s: PublicState; joinUrl: string }) {
   );
 }
 
-// When teams are revealed one by one, the last one still gets its moment in the
-// spotlight before every team goes up together.
-const LAST_SPOTLIGHT_MS = 8000;
+// Teams are revealed location by location. A team revealed on its own gets a moment
+// in the spotlight; once all of a location's teams are out, they go up together; and
+// once every team is out, all of them do (after the last location has had its moment).
+const SPOTLIGHT_MS = 8000;
+const LAST_LOCATION_MS = 16000;
 
-function useAllTeamsFrom(s: PublicState, serverNow: () => number) {
-  const count = s.teams.length; // revealed teams only
-  const [seen, setSeen] = useState({ count, from: 0 });
-  if (count !== seen.count) {
-    const lastOfOneByOne = count === s.teamCount && seen.count === s.teamCount - 1;
-    setSeen({ count, from: lastOfOneByOne ? serverNow() + LAST_SPOTLIGHT_MS : 0 });
+// The last reveal step: how many teams it revealed, and when. On first load (or once
+// the reveal starts over), whatever is revealed counts as revealed long ago.
+function useRevealStep(count: number, serverNow: () => number) {
+  const [step, setStep] = useState({ count, jump: count, at: -Infinity });
+  if (count !== step.count) {
+    setStep(count > step.count ? { count, jump: count - step.count, at: serverNow() } : { count, jump: count, at: -Infinity });
   }
-  return seen.from;
+  return step;
 }
 
 function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number }) {
   useTicker(1000);
-  const allFrom = useAllTeamsFrom(s, serverNow);
   const revealed = [...s.teams].sort((a, b) => a.revealOrder - b.revealOrder);
+  const step = useRevealStep(revealed.length, serverNow);
   const latest = revealed.at(-1);
-  if (latest && revealed.length >= s.teamCount && serverNow() >= allFrom) {
-    return <AllTeams teams={s.teams} />; // by location, then table
-  }
   if (!latest) {
     return (
       <Center>
         <CornerSnowflakes />
-        <p className="text-[3.6vh] font-bold tracking-[0.3em] text-muted uppercase">{s.teamCount} teams</p>
+        <p className="text-[3.6vh] font-bold tracking-[0.3em] text-muted uppercase">
+          {s.teamCount} teams
+          {s.teamsByLocation.length > 1 && ` · ${s.teamsByLocation.length} locations`}
+        </p>
         <p className="text-center font-festive text-[12vh] leading-none">Who&apos;s on your team?</p>
         <TreeRow count={7} className="h-[8vh] w-[8vh]" />
         <p className="text-[3.2vh] text-muted">Watch this screen, and your phone.</p>
       </Center>
     );
   }
+  const since = serverNow() - step.at;
+  const multiLocation = s.teamsByLocation.length > 1;
+  const place = locationKey(latest.location);
+  const here = revealed.filter((t) => locationKey(t.location) === place);
+  const hereTotal = s.teamsByLocation.find((l) => locationKey(l.location) === place)?.teams ?? here.length;
+  const stepLocations = new Set(revealed.slice(-step.jump).map((t) => locationKey(t.location)));
+  const spotlight = <Spotlight s={s} revealed={revealed} latest={latest} here={here.length} hereTotal={hereTotal} multiLocation={multiLocation} />;
+
+  if (step.jump === 1 && since < SPOTLIGHT_MS) return spotlight;
+  if (revealed.length >= s.teamCount && (!multiLocation || stepLocations.size > 1 || since >= LAST_LOCATION_MS)) {
+    return <AllTeams teams={s.teams} />; // by location, then table
+  }
+  if (multiLocation && here.length >= hereTotal) return <LocationTeams location={latest.location} teams={here} />;
+  return spotlight;
+}
+
+// The team just revealed, big, with the ones before it listed alongside.
+function Spotlight({
+  s,
+  revealed,
+  latest,
+  here,
+  hereTotal,
+  multiLocation,
+}: {
+  s: PublicState;
+  revealed: TeamView[];
+  latest: TeamView;
+  here: number; // teams revealed so far at its location, itself included
+  hereTotal: number;
+  multiLocation: boolean;
+}) {
   const ink = readableOn(latest.color);
-  const multiLocation = s.stats.byLocation.length > 1;
-  const showLocation = latest.location && multiLocation;
   return (
     <div className="grid h-full grid-cols-[1fr_auto] gap-[2.5vw] pt-[1.5vh]">
       <div key={latest.id} className="animate-pop-in flex min-h-0 flex-col overflow-hidden rounded-[2vh] border border-line bg-surface shadow-xl">
@@ -274,8 +306,7 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
           <Snowflake color={ink} opacity="0.2" className="animate-spin-slow pointer-events-none absolute -top-[10vh] right-[18vw] h-[34vh] w-[34vh]" />
           <div className="relative min-w-0">
             <p className="text-[2.4vh] font-bold tracking-[0.25em] uppercase opacity-90">
-              Team {latest.revealOrder} of {s.teamCount}
-              {showLocation && ` · ${latest.location}`}
+              {multiLocation ? `${latest.location} · Team ${here} of ${hereTotal}` : `Team ${latest.revealOrder} of ${s.teamCount}`}
             </p>
             <p className="truncate font-festive text-[min(10vh,6vw)] leading-[1.45]">{latest.name}</p>
           </div>
@@ -309,6 +340,23 @@ function RevealScene({ s, serverNow }: { s: PublicState; serverNow: () => number
               </span>
             </div>
           ))}
+      </div>
+    </div>
+  );
+}
+
+// One location's teams together, once all of them are out.
+function LocationTeams({ location, teams }: { location: string; teams: TeamView[] }) {
+  return (
+    <div className="flex h-full flex-col pt-[0.5vh]">
+      <p className="flex items-baseline gap-[1.2vw] leading-[1.35]">
+        <span className="font-festive text-[6vh]">📍 {location}</span>
+        <span className="text-[2.6vh] font-bold text-muted">
+          {teams.length} {teams.length === 1 ? "team" : "teams"}
+        </span>
+      </p>
+      <div className="min-h-0 flex-1">
+        <AllTeams teams={[...teams].sort((a, b) => a.tableNo - b.tableNo)} />
       </div>
     </div>
   );

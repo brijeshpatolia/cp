@@ -100,6 +100,33 @@ describe.skipIf(!url)("auction (database)", () => {
     expect(pub.stats.byLocation.map((l) => l.location)).toEqual(["Mumbai", "Pune"]);
   });
 
+  it("reveals the teams location by location, in the organizers' order", async () => {
+    await admin({ action: "settings.update", settings: { locations: ["Pune", "Mumbai"] } });
+    await admin({ action: "teams.generate", sizes: { Mumbai: 8, Pune: 6 } });
+    const teams = await raw<{ location: string; table_no: number; reveal_order: number }[]>`
+      select location, table_no, reveal_order from teams order by reveal_order`;
+    const pune = teams.filter((t) => t.location === "Pune").length;
+    // Pune's teams first, by table, then Mumbai's.
+    expect(teams.map((t) => t.location)).toEqual([...Array(pune).fill("Pune"), ...Array(teams.length - pune).fill("Mumbai")]);
+    expect(teams.map((t) => t.table_no)).toEqual([...Array(pune).keys(), ...Array(teams.length - pune).keys()].map((i) => i + 1));
+    expect(teams.map((t) => t.reveal_order)).toEqual(teams.map((_, i) => i + 1));
+
+    // A whole location at a time.
+    expect(await admin({ action: "reveal.location" })).toMatchObject({ revealCount: pune });
+    const pub = await state.getPublicState();
+    expect(pub.teams.map((t) => t.location)).toEqual(Array(pune).fill("Pune"));
+    expect(pub.teamsByLocation).toEqual([
+      { location: "Pune", teams: pune },
+      { location: "Mumbai", teams: teams.length - pune },
+    ]);
+    // One team, then the rest of its location, then nothing is left.
+    expect(await admin({ action: "reveal.next" })).toMatchObject({ revealCount: pune + 1 });
+    expect(await admin({ action: "reveal.location" })).toMatchObject({ revealCount: teams.length });
+    expect(await admin({ action: "reveal.location" })).toMatchObject({ revealCount: teams.length });
+    expect((await state.getPublicState()).teams).toHaveLength(teams.length);
+    await admin({ action: "settings.update", settings: { locations: [] } });
+  });
+
   it("puts a late arrival in a smallest team at their location, or none if it has no teams", async () => {
     const late = await checkIn(81, "PUNE");
     const [row] = await raw<{ location: string; team_id: number | null }[]>`

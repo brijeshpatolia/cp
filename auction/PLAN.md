@@ -18,7 +18,7 @@ Decisions so far and the remaining open questions are at the end.
 |---|---|---|---|
 | 0. Setup (before the day) | | | Add perks, set coins per team, default team size, list of locations |
 | 1. Check-in | Large QR code, live count ("73 checked in") and count per location, names appearing as they join | Scan QR → name, location → "You're in! Teams soon" | Watch the list, fix typos, add people who have no phone |
-| 2. Teams | All teams at once (or one at a time): name, colour, location, table, members, 👑 leader | "You're on **Jingle Bells**: Table 4 · Mumbai, leader Priya" | Set each location's team size → make teams → reshuffle/edit → reveal |
+| 2. Teams | Location by location (or one team at a time, or all at once): name, colour, location, table, members, 👑 leader | "You're on **Jingle Bells**: Table 4 · Mumbai, leader Priya" | Set each location's team size → make teams → reshuffle/edit → reveal |
 | 3. Auction | Current perk, top bid and team, countdown, recent bids, every team's coins left | Leader: bidding paddle. Everyone else: what's on the block and the team's coins | Start lot, pause, +15 s, undo bid, close, next |
 | 4. Results | Who won what, coins left, overall winner | Team's winnings | Export CSV, reset |
 

@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { fmt, formatClock, useTicker } from "@/lib/client";
-import type { BoardScene, Phase } from "@/lib/types";
+import { locationKey } from "@/lib/locations";
+import type { AdminTeam, BoardScene, Phase } from "@/lib/types";
 import { Button, Card, inputClass, TeamDot } from "../ui";
 import type { TabProps } from "./AdminApp";
 
 const PHASE_STEPS: [Phase, string, string][] = [
   ["checkin", "1. Check-in", "QR on the big screen, people join"],
-  ["teams", "2. Teams", "Reveal teams one by one"],
+  ["teams", "2. Teams", "Reveal the teams"],
   ["auction", "3. Auction", "Run the perks"],
   ["results", "4. Results", "Final standings"],
 ];
@@ -21,6 +22,16 @@ const SCENES: [BoardScene, string][] = [
   ["message", "Message"],
 ];
 
+// The location whose teams are revealed next (they come in runs, location by location),
+// and how many teams it has left to reveal.
+function nextLocationToReveal(teams: AdminTeam[], revealed: number) {
+  const many = new Set(teams.map((t) => locationKey(t.location))).size > 1;
+  const upcoming = teams.filter((t) => t.revealOrder > revealed).sort((a, b) => a.revealOrder - b.revealOrder);
+  if (upcoming.length === 0) return { many, name: null, teams: 0 };
+  const end = upcoming.findIndex((t) => locationKey(t.location) !== locationKey(upcoming[0].location));
+  return { many, name: upcoming[0].location || "No location", teams: end === -1 ? upcoming.length : end };
+}
+
 export function LiveTab({ o, act, serverNow }: TabProps) {
   useTicker(250);
   const [message, setMessage] = useState(o.board.message);
@@ -29,6 +40,8 @@ export function LiveTab({ o, act, serverNow }: TabProps) {
   const current = o.lots.find((l) => l.id === o.currentLotId) ?? null;
   const active = current && (current.status === "live" || current.status === "paused") ? current : null;
   const next = o.lots.find((l) => l.status === "queued");
+  const revealed = o.phase === "checkin" ? 0 : o.revealCount;
+  const nextLocation = nextLocationToReveal(o.teams, revealed);
   const left = active?.status === "live" && active.endsAt ? active.endsAt - serverNow() : (active?.pausedMsLeft ?? 0);
   const top = team(current?.top?.teamId ?? null);
   const winner = team(current?.winnerTeamId ?? null);
@@ -62,12 +75,24 @@ export function LiveTab({ o, act, serverNow }: TabProps) {
           <Card>
             <p className="font-bold">Team reveal</p>
             <p className="text-sm text-muted">
-              {o.phase === "checkin" ? 0 : o.revealCount} of {o.teams.length} teams revealed. Reveal them one by one, or all at
-              once: the big screen then shows every team together, with its table and members. Phones show each person&apos;s
-              team as it&apos;s revealed.
+              {revealed} of {o.teams.length} teams revealed.{" "}
+              {nextLocation.many
+                ? "Teams are revealed location by location, in the order of Settings → Locations: a location's teams all at once, or one team at a time. The big screen shows each location's teams together, then every team at the end."
+                : "Reveal them one by one, or all at once: the big screen then shows every team together, with its table and members."}{" "}
+              Phones show each person&apos;s team as it&apos;s revealed.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="lg" onClick={() => act({ action: "reveal.next" })} disabled={o.phase !== "checkin" && o.revealCount >= o.teams.length}>
+              {nextLocation.many && (
+                <Button size="lg" onClick={() => act({ action: "reveal.location" })} disabled={!nextLocation.name}>
+                  {nextLocation.name ? `Reveal ${nextLocation.name} (${nextLocation.teams} ${nextLocation.teams === 1 ? "team" : "teams"})` : "All locations revealed"}
+                </Button>
+              )}
+              <Button
+                size="lg"
+                variant={nextLocation.many ? "secondary" : "primary"}
+                onClick={() => act({ action: "reveal.next" })}
+                disabled={revealed >= o.teams.length}
+              >
                 Reveal next team
               </Button>
               <Button size="lg" variant="secondary" onClick={() => act({ action: "reveal.all" })}>

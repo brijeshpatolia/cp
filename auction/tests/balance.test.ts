@@ -86,7 +86,7 @@ describe("locations", () => {
 describe("settings", () => {
   it("drops settings that no longer exist and renames the old default event", () => {
     const s = withDefaults({ eventName: "Diwali Perks Auction", teamCount: 10, leaderRule: "senior", departments: ["Ops"], startingCoins: 500 });
-    expect(s.eventName).toBe("Christmas Perks Auction");
+    expect(s.eventName).toBe("VP Village Social");
     expect(s.startingCoins).toBe(500);
     expect(s).not.toHaveProperty("teamCount");
     expect(s).not.toHaveProperty("departments");

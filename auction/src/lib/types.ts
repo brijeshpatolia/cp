@@ -87,6 +87,8 @@ export interface PublicState {
     recent: { id: number; name: string; location: string }[];
   };
   teams: TeamView[]; // only teams that have been revealed
+  // Every location that has teams, with how many it has (revealed or not).
+  teamsByLocation: { location: string; teams: number }[];
   lot: LotView | null; // the live/paused lot, else the most recently closed one
   nextLot: LotSummary | null;
   lots: LotSummary[];
