@@ -152,7 +152,7 @@ function Shell({ eventName, offline, children }: { eventName?: string; offline?:
         <header className="flex items-center justify-between">
           <h1 className="flex items-center gap-1.5 font-festive text-xl">
             <Tree className="h-8 w-8" />
-            {eventName ?? "Christmas Perks Auction"}
+            {eventName ?? "VP Village Social"}
           </h1>
           {offline && <span className="text-sm font-medium text-bad">Reconnecting…</span>}
         </header>

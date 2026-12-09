@@ -237,6 +237,7 @@ export async function getPublicState(): Promise<PublicState> {
     teams: byLocation(teams, app.settings.locations)
       .filter((t) => teamVisible(app, t))
       .map((t) => buildTeamView(t, members, lots)),
+    teamsByLocation: groupByLocation(teams, app.settings.locations).map((g) => ({ location: g.location, teams: g.people.length })),
     lot: lot ? toLotView(lot, bids, false) : null,
     nextLot: (() => {
       const next = lots.find((l) => l.status === "queued");

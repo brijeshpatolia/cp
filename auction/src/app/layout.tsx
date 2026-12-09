@@ -20,7 +20,7 @@ const christmas = Mountains_of_Christmas({
 });
 
 export const metadata: Metadata = {
-  title: "Christmas Perks Auction",
+  title: "VP Village Social",
   description: "Check in, meet your team, and bid for perks. Merry Christmas!",
 };
 

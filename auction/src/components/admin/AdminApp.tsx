@@ -130,7 +130,7 @@ function Console({ onLoggedOut }: { onLoggedOut: () => void }) {
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-1.5 font-festive text-2xl">
             <Tree className="h-8 w-8" />
-            {o?.settings.eventName ?? "Christmas Perks Auction"} · Admin
+            {o?.settings.eventName ?? "VP Village Social"} · Admin
           </h1>
           <div className="flex items-center gap-3 text-sm">
             {poll.offline && <span className="font-semibold text-bad">Reconnecting…</span>}

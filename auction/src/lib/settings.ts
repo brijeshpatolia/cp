@@ -24,7 +24,7 @@ export const settingsSchema = z.object({
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
-  eventName: "Christmas Perks Auction",
+  eventName: "VP Village Social",
   teamSize: 8,
   teamSizes: {},
   startingCoins: 1000,
@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 // Default event names of earlier editions, replaced by the current default.
-const RETIRED_NAMES = ["Diwali Perks Auction"];
+const RETIRED_NAMES = ["Diwali Perks Auction", "Christmas Perks Auction"];
 
 // Stored settings are merged over the defaults, so new settings get sensible values
 // without a migration and a bad stored value never breaks the app. (Settings that no

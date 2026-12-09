@@ -40,11 +40,14 @@ The design and the reasoning behind it are in [PLAN.md](PLAN.md).
    per team there: 44 people at size 8 make 6 teams of 7–8) and press **Make teams**.
    Teams never mix locations, and table numbers start at 1 in each location. Leaders are
    picked at random (change one with 👑, or 🎲 Re-roll). Someone who checks in afterwards
-   joins one of the smallest teams at their location. Then **Live → 2. Teams**: **Reveal all at once** puts every team on the big
-   screen together, with its table number and members, so everyone can find their table and
-   settle in. Or press **Reveal next team** once per team for a reveal with some suspense:
-   once the last one has had its moment, the big screen shows them all together too. Each
-   team appears on its members' phones at the same moment.
+   joins one of the smallest teams at their location. Then **Live → 2. Teams**. Teams are
+   revealed location by location, in the order of **Settings → Locations** (by table within
+   each): **Reveal Gurugram (5 teams)** puts all of that location's teams on the big screen
+   together, with their table numbers and members, so its people can find their tables
+   and settle in; the button then offers the next location. **Reveal next team** goes one
+   team at a time in the same order, for some suspense, and **Reveal all at once** shows
+   every team together. Once every location is out, the big screen shows all the teams
+   together. Each team appears on its members' phones at the same moment.
 3. **Auction:** **Live → Start next**. Leaders bid from their phones; the big screen shows
    the top bid, countdown and every team's coins. A bid in the last 10 s puts the clock
    back to 10 s. At zero the perk is sold automatically. You can **Pause**, add **+15 s**,

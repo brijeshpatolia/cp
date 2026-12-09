@@ -1,7 +1,7 @@
 // Organizer actions. Each runs in one transaction that locks app_state first, so
 // concurrent admin actions and check-ins serialize in a consistent lock order.
 import { z } from "zod";
-import { makeTeams, pickLeader, pickSmallest, shuffle } from "./balance";
+import { makeTeams, pickLeader, pickSmallest } from "./balance";
 import { transaction, type Sql } from "./db";
 import { HttpError } from "./http";
 import { groupByLocation, locationKey } from "./locations";
@@ -32,6 +32,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("board.set"), scene: z.enum(BOARD_SCENES), message: z.string().max(200).optional() }),
   z.object({ action: z.literal("reveal.next") }),
   z.object({ action: z.literal("reveal.all") }),
+  z.object({ action: z.literal("reveal.location") }),
   z.object({ action: z.literal("reveal.reset") }),
   z.object({
     action: z.literal("participant.add"),
@@ -190,12 +191,29 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
 
       case "reveal.next":
       case "reveal.all":
+      case "reveal.location":
       case "reveal.reset": {
-        const [{ n: teamCount }] = await tx<{ n: number }[]>`select count(*)::int as n from teams`;
+        const teams = await tx<{ reveal_order: number; location: string }[]>`
+          select reveal_order, location from teams order by reveal_order`;
+        const teamCount = teams.length;
         if (teamCount === 0) throw new HttpError(409, "Generate the teams first");
         const current = app.phase === "checkin" ? 0 : app.revealCount;
+        // Teams are revealed location by location (see teams.generate), so the next
+        // location's teams are the run of unrevealed teams that share its location.
+        const nextLocation = () => {
+          const upcoming = teams.filter((t) => t.reveal_order > current);
+          if (upcoming.length === 0) return current;
+          const end = upcoming.findIndex((t) => locationKey(t.location) !== locationKey(upcoming[0].location));
+          return (end === -1 ? upcoming : upcoming.slice(0, end)).at(-1)!.reveal_order;
+        };
         const next =
-          action.action === "reveal.all" ? teamCount : action.action === "reveal.reset" ? 0 : Math.min(current + 1, teamCount);
+          action.action === "reveal.all"
+            ? teamCount
+            : action.action === "reveal.reset"
+              ? 0
+              : action.action === "reveal.location"
+                ? nextLocation()
+                : Math.min(current + 1, teamCount);
         const phase = app.phase === "checkin" ? "teams" : app.phase;
         await tx`update app_state set phase = ${phase}, board_scene = 'reveal', reveal_count = ${next} where id = 1`;
         await bumpPeople(tx);
@@ -259,13 +277,13 @@ export async function runAdminAction(input: unknown): Promise<Record<string, unk
           makeTeams(here, sizeOf(place)).map((members, i) => ({ location: place, tableNo: i + 1, members })),
         );
         await tx`delete from teams`;
-        // Teams are revealed on the big screen in a random order, for suspense.
-        const revealOrder = shuffle(groups.map((_, i) => i));
+        // Teams are revealed location by location, in the organizers' order of locations
+        // (the order of `groups`), and by table within each.
         for (const [index, group] of groups.entries()) {
           const style = teamStyle(index);
           const [team] = await tx<{ id: number }[]>`
             insert into teams (name, color, location, table_no, reveal_order, coins)
-            values (${style.name}, ${style.color}, ${group.location}, ${group.tableNo}, ${revealOrder.indexOf(index) + 1},
+            values (${style.name}, ${style.color}, ${group.location}, ${group.tableNo}, ${index + 1},
                     ${app.settings.startingCoins})
             returning id`;
           await tx`update participants set team_id = ${team.id} where id in ${tx(group.members.map((m) => m.id))}`;
